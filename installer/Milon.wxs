@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Milon MSI (WiX Toolset v5).
+  Per-user install: no administrator rights needed, installs to %LocalAppData%\Programs\Milon,
+  adds a Start menu shortcut and offers to start Milon at the end of setup.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="Milon"
+           Manufacturer="Eli Sagie"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="6F1C3B2E-9A47-4D8B-B5E2-7C0D41A9E3F6"
+           Scope="perUser"
+           Language="1033"
+           Compressed="yes">
+
+    <SummaryInformation Description="Milon – Hebrew/English translator, thesaurus and converter" />
+
+    <!-- Installing a newer version replaces the old one; older versions can't be installed over newer ones. -->
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Milon is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="MilonIcon.ico" SourceFile="$(var.AssetsDir)Milon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="MilonIcon.ico" />
+    <!-- ARPNOMODIFY is already set by WixUI_Minimal. -->
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Milon" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Milon" Level="1">
+      <!-- Per-user components use an HKCU value as key path and remove their folders on uninstall (ICE38/ICE64). -->
+      <!-- Fixed GUID: WiX can't auto-generate one for a component with a file and a registry key path. Never change it. -->
+      <Component Id="MilonExe" Directory="INSTALLFOLDER" Guid="3B8E4F2A-7C61-4D95-A0E3-58F2C19B6D47">
+        <File Id="MilonExe" Source="$(var.PublishDir)Milon.exe" KeyPath="no" Checksum="yes" />
+        <RegistryValue Root="HKCU" Key="Software\Milon" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+      </Component>
+
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+        <Shortcut Id="MilonStartMenu"
+                  Name="Milon"
+                  Description="Hebrew/English translator, thesaurus and converter"
+                  Target="[#MilonExe]"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\Milon" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <!-- Close a running Milon before its files are replaced or removed (avoids the "files in use" prompt). -->
+    <CustomAction Id="ShutdownMilon"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]Milon.exe&quot; --shutdown"
+                  Execute="immediate"
+                  Return="ignore" />
+
+    <!-- On uninstall: also remove the "Start with Windows" entry the app may have created. -->
+    <CustomAction Id="UninstallCleanup"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]Milon.exe&quot; --uninstall"
+                  Execute="immediate"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="ShutdownMilon" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="UninstallCleanup" After="ShutdownMilon" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <!-- Setup UI: license page, progress, and a "Start Milon" check box on the last page. -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(sys.SOURCEFILEDIR)License.rtf" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Start Milon" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#MilonExe]" />
+    <CustomAction Id="LaunchMilon"
+                  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+                  DllEntry="WixShellExec"
+                  Impersonate="yes" />
+
+    <UI>
+      <ui:WixUI Id="WixUI_Minimal" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchMilon"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+  </Package>
+</Wix>

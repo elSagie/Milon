@@ -1,0 +1,28 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!--
+    Builds dist\Milon-<version>-x64.msi from the self-contained publish output.
+    Normally run through build-installer.ps1, which publishes the app first:
+      dotnet build installer\Milon.Installer.wixproj -c Release -p:MilonVersion=1.0.0 -p:MilonPublishDir=<path>
+  -->
+  <PropertyGroup>
+    <MilonVersion Condition="'$(MilonVersion)' == ''">1.0.0</MilonVersion>
+    <MilonPublishDir Condition="'$(MilonPublishDir)' == ''">$(MSBuildThisFileDirectory)..\publish</MilonPublishDir>
+    <OutputName>Milon-$(MilonVersion)-x64</OutputName>
+    <OutputType>Package</OutputType>
+    <Platform>x64</Platform>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <OutputPath>$(MSBuildThisFileDirectory)..\dist\</OutputPath>
+    <Cultures>en-US</Cultures>
+    <DefineConstants>ProductVersion=$(MilonVersion);PublishDir=$([MSBuild]::EnsureTrailingSlash('$(MilonPublishDir)'));AssetsDir=$(MSBuildThisFileDirectory)..\assets\</DefineConstants>
+    <!-- ICE91 only warns that per-user files can't be installed for all users, which is intended here. -->
+    <SuppressIces>ICE91</SuppressIces>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <!-- WixShellExec: the "Start Milon" check box at the end of setup. -->
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>

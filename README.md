@@ -1,0 +1,117 @@
+# Milon
+
+**Milon** (מילון, "dictionary") is a small Windows tray utility, in the spirit of Babylon. It translates **Hebrew ⇄ English** on click,
+shows a **thesaurus** for both languages and **converts** prices and measurements like Windows Calculator.
+
+## Install
+
+Download the latest **Milon-x.y.z-x64.msi** from the [Releases](../../releases) page and run it.
+
+* **No admin or .NET needed:** it installs for the current user into `%LocalAppData%\Programs\Milon`, with a Start menu shortcut.
+* **SmartScreen:** the installer isn't code-signed yet. If Windows SmartScreen warns, choose **More info → Run anyway**.
+* **Uninstall:** use **Settings → Apps → Installed apps → Milon**. This also removes the *Start with Windows* entry.
+
+## Usage
+
+| Action | Default shortcut |
+|---|---|
+| Translate the selected text | **Ctrl+F10** |
+| Thesaurus (same language) for the selected text | **Ctrl+F11** |
+| Translate the word under the mouse | **Ctrl+Right-click** |
+| Thesaurus for the word under the mouse | **Ctrl+Shift+Right-click** |
+| Convert a number, price or measurement | The same shortcuts on e.g. `$25`, `100 ₪`, `5 km`, `72°F` |
+| Manual lookup | Left-click the tray icon, type, press Enter |
+| Converter | Tray icon → **Converter…**, or the **Convert** tab in the popup |
+
+All four shortcuts can be changed (or disabled) in **Settings** (tray icon → Settings…, or the gear in the popup).
+
+* The language is detected automatically; Hebrew is translated to English and English to Hebrew.
+* **Translate mode** shows the translation, transliteration, dictionary meanings (with back-translations),
+  synonyms in the source language and synonyms of the translation in the target language.
+* **Thesaurus mode** shows synonyms in the same language, plus antonyms and definitions for English.
+* Click any word in the popup to look it up. Use **←** (or Alt+Left) to go back and the pin to keep the popup open.
+* Footer links open the text in Morfix, Google Translate or Thesaurus.com.
+
+## Converter
+
+The **Convert** tab works like Windows Calculator's converters, with the same 13 categories:
+Currency, Volume, Length, Weight and Mass, Temperature, Energy, Area, Speed, Time, Power, Data, Pressure and Angle.
+
+* **Automatic detection:** using a shortcut on a number opens the converter instead of the translator.
+  The unit or currency next to the number is recognized, in English or Hebrew: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` and more.
+  * **Prices** are converted to your home currency, and from the home currency to USD.
+  * **Measurements** are converted to their metric/imperial counterpart (km → miles, °C → °F, kg → lb...).
+  * **A bare number** uses the last category and units you picked, like Calculator does.
+* **Panel:** pick the category and the from/to units, type an amount, swap units, and see the value in all other units
+  (or popular currencies). Click a value to make it the target unit. Ctrl+C or the copy button copies the result.
+* **Exchange rates:** like Calculator, they update automatically once a day. Click **Update rates** to refresh now.
+  The last rates are cached in `%APPDATA%\Milon\rates.json`, so currency conversion also works offline.
+* **Settings → Converter:** sets the home currency (default: the currency of your Windows region) and can turn off
+  automatic number detection.
+
+## Dark mode
+
+**Settings → Theme** offers **System** (default), **Light** or **Dark**.
+With **System**, the app follows Windows (*Settings → Personalization → Colors → Choose your default app mode*)
+and switches live when you change it.
+
+* **Popup:** has its own light and dark palettes.
+* **Settings window:** uses WPF's native Windows 11 (Fluent) theme with a dark title bar.
+* **Tray menu:** uses the WinForms system color mode.
+
+## How text is captured
+
+1. **UI Automation**: reads the selection or the word under the cursor directly (Word, Edge, Notepad, most modern apps), with no side effects.
+2. **Ctrl+C**: copies the selection, then restores your clipboard. This is skipped in terminals, where Ctrl+C would interrupt the running program.
+3. **Double-click** (mouse shortcut only, optional): selects the word under the cursor, then copies it. This is skipped on buttons, links, list items and in Explorer.
+
+## Data sources
+
+* Translation, dictionary, English synonyms and definitions come from the Google Translate web endpoint (free, no key).
+  It is unofficial and may rate-limit heavy use.
+* Extra English synonyms and antonyms come from [Datamuse](https://www.datamuse.com/api/) (free, no key).
+* Hebrew synonyms are derived from Hebrew words that share English meanings with the looked-up word
+  (Thesaurus mode also expands through the top English meanings).
+* Exchange rates come from [ExchangeRate-API](https://www.exchangerate-api.com) (`open.er-api.com`, free, no key, updated daily).
+  [fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) is the fallback.
+  Unit conversion factors are built in and match Windows Calculator.
+
+## Build from source
+
+Requires the .NET 10 SDK on Windows 10/11.
+
+```powershell
+dotnet build -c Release
+.\bin\Release\net10.0-windows\Milon.exe              # starts in the tray
+.\bin\Release\net10.0-windows\Milon.exe --selftest   # parser, conversion and live API checks
+.\build-installer.ps1                                # dist\Milon-<version>-x64.msi
+```
+
+* **`build-installer.ps1`:** publishes a self-contained single-file `Milon.exe`, runs the offline self-test and builds the MSI.
+  The MSI is built with [WiX Toolset](https://wixtoolset.org) v5, which `dotnet build` downloads automatically.
+  The installer sources are in `installer\`, and the app icon is `assets\Milon.ico`.
+* **CI:** GitHub Actions builds the MSI on every push to `main` (see `.github/workflows/ci.yml`).
+* **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md`, build, then run
+  `gh release create vX.Y.Z dist\Milon-X.Y.Z-x64.msi`. Newer MSIs upgrade older installs in place.
+
+### Files
+
+* **Self-test log:** `%APPDATA%\Milon\selftest.log` (add `--offline` to skip the network checks).
+* **Settings and errors:** `%APPDATA%\Milon\settings.json` and `error.log` in the same folder.
+* **Upgrading from Instant Translator:** settings from the old `%APPDATA%\InstantTranslator` folder are copied on first start.
+
+## Known limitations
+
+* Apps running as administrator can't be read unless Milon also runs as administrator.
+* Text inside images and PDFs rendered as images isn't detected yet (OCR is planned).
+* Unit recognition covers common English and Hebrew spellings. Use the drop-downs for anything it doesn't recognize.
+
+## Roadmap
+
+* OCR word detection (Windows.Media.Ocr)
+* Code-signed installer
+
+## License
+
+[MIT](LICENSE). Milon sends the text you look up to Google Translate and Datamuse, and downloads exchange rates
+from the services listed under [Data sources](#data-sources). Those services' own terms apply.
