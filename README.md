@@ -5,7 +5,7 @@
 **Milon** (מילון, "dictionary") is a small Windows tray utility, in the spirit of Babylon. It translates **Hebrew ⇄ English** on click,
 shows a **thesaurus** for both languages and **converts** prices and measurements like Windows Calculator.
 
-Current version: **1.1.0** (see [CHANGELOG](CHANGELOG.md)).
+Current version: **1.2.0** (see [CHANGELOG](CHANGELOG.md)).
 
 <img src="design/snapshots/Bridge-light-translate.png" alt="Milon popup: 'happy' translated to Hebrew, Bridge style" width="440">
 
@@ -62,18 +62,19 @@ In the converter the frame holds the amount and the result, and the badge in the
 Long sentences are stacked: source on top, translation below. Words in the lists below the frame are colored
 like the half of the frame whose language they belong to.
 
-**Settings → Popup style** offers three looks, each in light and dark:
+**Settings → Popup style** offers four looks, each in light and dark:
 
 | Style | Look |
 |---|---|
 | **Bridge** (default) | Two colored tiles, teal for the source and violet for the target, joined by an arrow badge |
 | **Dictionary page** | Paper tones, serif headwords, a double-line frame with a thin divider |
 | **Ticket** | A ticket stub with a dashed perforation, notches, a tilted `EN → HE` stamp and a black header |
+| **Classic** | The plain 1.0 look: word above translation, no tiles, tags or logo, and neutral word chips |
 
-| Bridge | Dictionary page | Ticket |
-|---|---|---|
-| <img src="design/snapshots/Bridge-light-translate.png" width="260"> | <img src="design/snapshots/Dictionary-light-translate.png" width="260"> | <img src="design/snapshots/Ticket-light-translate.png" width="260"> |
-| <img src="design/snapshots/Bridge-dark-convert.png" width="260"> | <img src="design/snapshots/Dictionary-dark-convert.png" width="260"> | <img src="design/snapshots/Ticket-dark-convert.png" width="260"> |
+| Bridge | Dictionary page | Ticket | Classic |
+|---|---|---|---|
+| <img src="design/snapshots/Bridge-light-translate.png" width="200"> | <img src="design/snapshots/Dictionary-light-translate.png" width="200"> | <img src="design/snapshots/Ticket-light-translate.png" width="200"> | <img src="design/snapshots/Classic-light-translate.png" width="200"> |
+| <img src="design/snapshots/Bridge-dark-convert.png" width="200"> | <img src="design/snapshots/Dictionary-dark-convert.png" width="200"> | <img src="design/snapshots/Ticket-dark-convert.png" width="200"> | <img src="design/snapshots/Classic-dark-convert.png" width="200"> |
 
 * **More screenshots:** every style, view and theme is in [`design/snapshots`](design/snapshots).
   Open `design\snapshots.html` locally for a switchable gallery.

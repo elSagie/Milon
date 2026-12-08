@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -295,6 +295,8 @@ internal sealed class PopupWindow : Window
     private SolidColorBrush Line => _skin.Line;
 
     private double Base => Math.Clamp(_settings().PopupFontSize, 10, 28);
+
+    private double ConverterSize => _skin.Style == PopupStyle.Classic ? Base + 6 : Base + 12;
 
     /// <summary>Switches the popup style and light/dark palette and redraws the current content.</summary>
     public void ApplyTheme(PopupStyle style, bool dark)
@@ -829,10 +831,12 @@ internal sealed class PopupWindow : Window
 
         _header.Background = _skin.HeadBg;
         _header.BorderBrush = Line;
+        _brandMark.Visibility = _skin.Style == PopupStyle.Classic ? Visibility.Collapsed : Visibility.Visible;
         _brandMark.Background = Accent;
         _brandMark.CornerRadius = new CornerRadius(_skin.MarkRadius);
         _brandMarkText.Foreground = _skin.MarkInk;
         _brandMarkText.FontFamily = _skin.HebrewFont;
+        _brandText.Margin = _skin.Style == PopupStyle.Classic ? new Thickness(6, 0, 0, 0) : new Thickness(0);
         _brandText.Foreground = _skin.HeadInk;
         _brandText.FontFamily = _skin.UpperLabels ? _skin.LabelFont : _skin.UiFont;
         _brandText.Text = LabelText("Milon");
@@ -939,6 +943,11 @@ internal sealed class PopupWindow : Window
     private FrameworkElement Frame(SideSpec source, SideSpec target, bool stacked, FrameworkElement badge, out FrameParts parts)
     {
         var style = _skin.Style;
+        if (style == PopupStyle.Classic)
+        {
+            return ClassicFrame(source, target, badge, out parts);
+        }
+
         var sourceSide = Side(source, isSource: true, out var sourceCode, out var sourceName);
         var targetSide = Side(target, isSource: false, out var targetCode, out var targetName);
         parts = new FrameParts(sourceCode, sourceName, targetCode, targetName);
@@ -1035,8 +1044,31 @@ internal sealed class PopupWindow : Window
         return overlay;
     }
 
+    /// <summary>Classic (1.0-like) layout: source above target, a thin rule between them, no tiles or tags.</summary>
+    private FrameworkElement ClassicFrame(SideSpec source, SideSpec target, FrameworkElement badge, out FrameParts parts)
+    {
+        var panel = new StackPanel { Margin = new Thickness(2, 0, 2, 4) };
+        panel.Children.Add(Side(source, isSource: true, out var sourceCode, out var sourceName));
+        if (badge is Button)
+        {
+            // The converter's swap button sits between the two halves.
+            badge.HorizontalAlignment = HorizontalAlignment.Left;
+            badge.Margin = new Thickness(-4, 4, 0, 4);
+            panel.Children.Add(badge);
+        }
+        else
+        {
+            panel.Children.Add(new Border { Height = 1, Background = Line, Margin = new Thickness(0, 8, 0, 8) });
+        }
+
+        panel.Children.Add(Side(target, isSource: false, out var targetCode, out var targetName));
+        parts = new FrameParts(sourceCode, sourceName, targetCode, targetName);
+        return panel;
+    }
+
     private Border Side(SideSpec spec, bool isSource, out TextBlock codeBlock, out TextBlock nameBlock)
     {
+        var classic = _skin.Style == PopupStyle.Classic;
         var fill = isSource ? _skin.Src : _skin.Tgt;
         var ink = isSource ? _skin.SrcInk : _skin.TgtInk;
 
@@ -1056,6 +1088,7 @@ internal sealed class PopupWindow : Window
             Padding = new Thickness(5, 1, 5, 2),
             Child = codeBlock,
             VerticalAlignment = VerticalAlignment.Center,
+            Visibility = classic ? Visibility.Collapsed : Visibility.Visible,
         };
         nameBlock = new TextBlock
         {
@@ -1063,12 +1096,12 @@ internal sealed class PopupWindow : Window
             FontSize = 11,
             Foreground = Muted,
             FontFamily = _skin.UpperLabels ? _skin.LabelFont : _skin.UiFont,
-            Margin = new Thickness(6, 0, 6, 0),
+            Margin = classic ? new Thickness(0) : new Thickness(6, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
 
-        var langRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        var langRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, classic ? 2 : 6) };
         langRow.Children.Add(tag);
         langRow.Children.Add(nameBlock);
 
@@ -1126,7 +1159,7 @@ internal sealed class PopupWindow : Window
             panel.Children.Add(extra);
         }
 
-        var border = new Border { Padding = new Thickness(14, 11, 14, 12), Child = panel };
+        var border = new Border { Padding = classic ? new Thickness(0) : new Thickness(14, 11, 14, 12), Child = panel };
         if (_skin.Style == PopupStyle.Bridge)
         {
             border.Background = fill;
@@ -1141,6 +1174,12 @@ internal sealed class PopupWindow : Window
     {
         FrameworkElement visual = _skin.Style switch
         {
+            PopupStyle.Classic => new Border
+            {
+                Padding = new Thickness(6, 2, 6, 2),
+                Background = Brushes.Transparent,
+                Child = Glyph(text, Accent, 15),
+            },
             PopupStyle.Ticket => new Border
             {
                 CornerRadius = new CornerRadius(4),
@@ -1285,6 +1324,11 @@ internal sealed class PopupWindow : Window
     private double HeadwordSize(string? text)
     {
         var length = text?.Length ?? 0;
+        if (_skin.Style == PopupStyle.Classic)
+        {
+            return length <= 30 ? Base + 6 : Base + 2;
+        }
+
         return length <= 14 ? Base + 14 : length <= 30 ? Base + 8 : Base + 3;
     }
 
@@ -1466,7 +1510,7 @@ internal sealed class PopupWindow : Window
             BorderThickness = new Thickness(0),
             Padding = new Thickness(0),
             FontFamily = _skin.HeadFont,
-            FontSize = Base + 12,
+            FontSize = ConverterSize,
             FontWeight = _skin.HeadWeight,
             Foreground = _skin.SrcInk,
             CaretBrush = _skin.SrcInk,
@@ -1503,7 +1547,7 @@ internal sealed class PopupWindow : Window
         var result = new TextBlock
         {
             FontFamily = _skin.HeadFont,
-            FontSize = Base + 12,
+            FontSize = ConverterSize,
             FontWeight = _skin.HeadWeight,
             Foreground = _skin.TgtInk,
             TextWrapping = TextWrapping.Wrap,
@@ -1530,7 +1574,8 @@ internal sealed class PopupWindow : Window
         resultStack.Children.Add(result);
         resultStack.Children.Add(rate);
 
-        var swap = Badge(_skin.Style == PopupStyle.Ticket ? "SWAP ⇄" : "⇄", () =>
+        var swapText = _skin.Style switch { PopupStyle.Ticket => "SWAP ⇄", PopupStyle.Classic => "⇅", _ => "⇄" };
+        var swap = Badge(swapText, () =>
         {
             (state.FromId, state.ToId) = (state.ToId, state.FromId);
             _converterChanged(state.Category, state.FromId, state.ToId);
@@ -1905,7 +1950,7 @@ internal sealed class PopupWindow : Window
 
     private FrameworkElement SectionTitle(string text)
     {
-        var upper = _skin.Style != PopupStyle.Dictionary;
+        var upper = _skin.Style is PopupStyle.Bridge or PopupStyle.Ticket;
         var title = new TextBlock
         {
             Text = upper ? text.ToUpper(CultureInfo.CurrentCulture) : text,
@@ -1920,6 +1965,12 @@ internal sealed class PopupWindow : Window
                 title.FontSize = Base - 0.5;
                 title.Foreground = Accent;
                 break;
+            case PopupStyle.Classic:
+                // 1.0 look: accent title without a rule.
+                title.FontSize = Base - 1;
+                title.FontWeight = FontWeights.SemiBold;
+                title.Foreground = Accent;
+                return new Border { Margin = new Thickness(0, 10, 0, 2), Child = title };
             case PopupStyle.Ticket:
                 title.FontFamily = _skin.LabelFont;
                 title.FontSize = Base - 3.5;
@@ -1994,7 +2045,9 @@ internal sealed class PopupWindow : Window
     private Button Chip(string word, Lang lang, LookupMode? mode, string? tooltip, bool neutral = false)
     {
         var target = mode ?? _mode;
-        var role = neutral ? ChipRole.Neutral : lang == _sourceLang ? ChipRole.Source : ChipRole.Target;
+        var role = neutral || _skin.Style == PopupStyle.Classic ? ChipRole.Neutral
+            : lang == _sourceLang ? ChipRole.Source
+            : ChipRole.Target;
         var button = ChipButton(word, Flow(lang), role,
             tooltip ?? (target == LookupMode.Translate ? "Click to translate" : "Click for synonyms"));
         button.Click += (_, _) => Navigate(word, target);

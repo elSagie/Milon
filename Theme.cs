@@ -11,6 +11,8 @@ public enum PopupStyle
     Bridge,
     Dictionary,
     Ticket,
+    /// <summary>The plain 1.0 look: no frame tiles, tags or logo mark.</summary>
+    Classic,
 }
 
 internal static class PopupStyles
@@ -24,7 +26,8 @@ internal static class PopupStyles
     {
         PopupStyle.Bridge => "Bridge – colored tiles (default)",
         PopupStyle.Dictionary => "Dictionary page – serif, paper tones",
-        _ => "Ticket – stub with a language stamp",
+        PopupStyle.Ticket => "Ticket – stub with a language stamp",
+        _ => "Classic – plain and clean (as in 1.0)",
     };
 }
 
@@ -117,6 +120,17 @@ internal sealed class Skin
                 "#141414", "#F5F1E6", "#A59E8C", "#3A3426", "#FF7A50", "#141414", "#000000", "#F5F1E6", "#A59E8C", "#181816", "#FF7A50", "#141414",
                 "#2A2416", "#F5F1E6", "#2A2416", "#463C22", "#2A2416", "#FF8A62", "#3A2219", "#5A3224", "#222120",
             },
+            // Classic: the 1.0 palette; both halves and all chips share the same neutral colors.
+            (PopupStyle.Classic, false) => new[]
+            {
+                "#FFFFFF", "#1F2328", "#5F6B7A", "#D5DBE3", "#005FB8", "#FFFFFF", "#F3F6FA", "#1F2328", "#5F6B7A", "#FFFFFF", "#CFE0F7", "#1F2328",
+                "#FFFFFF", "#1F2328", "#E9F0FA", "#E9F0FA", "#FFFFFF", "#1F2328", "#E9F0FA", "#E9F0FA", "#E9F0FA",
+            },
+            (PopupStyle.Classic, true) => new[]
+            {
+                "#2B2D31", "#F2F2F2", "#A9B1BB", "#3F444B", "#60CDFF", "#2B2D31", "#202327", "#F2F2F2", "#A9B1BB", "#2B2D31", "#2F4A66", "#F2F2F2",
+                "#2B2D31", "#F2F2F2", "#383C43", "#383C43", "#2B2D31", "#F2F2F2", "#383C43", "#383C43", "#383C43",
+            },
             (_, true) => new[]
             {
                 "#16181D", "#EEF0F4", "#9AA3B2", "#2A2E37", "#A99CFF", "#16181D", "#1B1E24", "#EEF0F4", "#9AA3B2", "#1B1E24", "#2A2550", "#C9C0FF",
@@ -129,8 +143,10 @@ internal sealed class Skin
             },
         };
 
-        var ui = new FontFamily("Segoe UI Variable Text, Segoe UI");
-        var display = new FontFamily("Segoe UI Variable Display, Segoe UI");
+        // Not "Segoe UI Variable": WPF can't shape variable fonts fully, and some Hebrew
+        // letter + niqqud combinations (e.g. hiriq before yod) came out as a missing-glyph box.
+        var ui = new FontFamily("Segoe UI");
+        var display = ui;
         var bahnschrift = new FontFamily("Bahnschrift, Segoe UI");
 
         return new Skin
@@ -158,7 +174,7 @@ internal sealed class Skin
             LabelFont = style == PopupStyle.Ticket ? bahnschrift : ui,
             HeadWeight = style == PopupStyle.Dictionary ? FontWeights.Normal : FontWeights.SemiBold,
             UpperLabels = style == PopupStyle.Ticket,
-            ChipRadius = style switch { PopupStyle.Dictionary => 3, PopupStyle.Ticket => 4, _ => 11 },
+            ChipRadius = style switch { PopupStyle.Dictionary => 3, PopupStyle.Ticket or PopupStyle.Classic => 4, _ => 11 },
             TagRadius = style switch { PopupStyle.Dictionary => 3, PopupStyle.Ticket => 2, _ => 4 },
             MarkRadius = style switch { PopupStyle.Dictionary => 4, PopupStyle.Ticket => 3, _ => 6 },
         };

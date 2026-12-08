@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+* **Fixed:** some Hebrew words with niqqud showed a box inside the word (e.g. אוֹרִיגִינָלִי, רִאשׁוֹנִי).
+  The popup no longer uses the "Segoe UI Variable" fonts, which WPF can't shape fully. The self-test now checks every
+  popup font for missing Hebrew glyphs.
+* **New:** **Classic** popup style (Settings → Popup style), the plain 1.0 look: word above translation, no tiles,
+  tags or logo, and neutral word chips.
+
 ## 1.1.0
 
 ### New popup design

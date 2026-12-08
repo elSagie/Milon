@@ -352,6 +352,20 @@ internal static class SelfTest
             Check("old settings default to Bridge", SettingsStore.Deserialize("""{"Theme":"Dark"}""")?.PopupStyle == "Bridge");
         });
 
+        Try("Hebrew glyphs", () =>
+        {
+            // Words with niqqud returned by Google that showed a box in 1.1 (yod after hiriq).
+            const string sample = "אוֹרִיגִינָלִי רִאשׁוֹנִי מְקוֹרִי פְּרִימִיטִיבִי שָׁלוֹם";
+            var fonts = Enum.GetValues<PopupStyle>()
+                .SelectMany(style => new[] { Skin.Get(style, false) })
+                .SelectMany(skin => new[] { (skin.Style + " Hebrew headword", skin.HebrewFont, skin.HeadWeight), (skin.Style + " UI", skin.UiFont, System.Windows.FontWeights.Normal), (skin.Style + " labels", skin.LabelFont, System.Windows.FontWeights.Normal) });
+            foreach (var (name, family, weight) in fonts)
+            {
+                var missing = GlyphCheck.MissingGlyphs(sample, family, weight, System.Windows.FlowDirection.RightToLeft);
+                Check($"no missing Hebrew glyphs: {name} ({family.Source}, {weight})", missing == 0, $"{missing} box(es)");
+            }
+        });
+
         Try("popup rendering", () =>
         {
             var rendered = RenderPopups(snapshotFolder);
@@ -363,7 +377,8 @@ internal static class SelfTest
                 Check($"render {line}", ok);
             }
 
-            Check("rendered 3 styles x 2 themes x 5 views", rendered.Count == 30, rendered.Count.ToString());
+            var expected = Enum.GetValues<PopupStyle>().Length * 2 * 5;
+            Check($"rendered every style x 2 themes x 5 views ({expected})", rendered.Count == expected, rendered.Count.ToString());
             if (snapshotFolder != null)
             {
                 Write($"INFO  Snapshots saved to {snapshotFolder}");
