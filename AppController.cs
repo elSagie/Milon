@@ -56,7 +56,7 @@ internal sealed class AppController : IDisposable
         _ratesTimer.Tick += (_, _) => RefreshRatesIfStale();
 
         _popup = new PopupWindow(service, new ConverterEngine(_currency), () => _settings, OpenSettings, OnConverterChanged, _windowIcon);
-        _popup.ApplyTheme(ThemeHelper.IsDark(_settings.Theme));
+        _popup.ApplyTheme(PopupStyles.Parse(_settings.PopupStyle), ThemeHelper.IsDark(_settings.Theme));
         _popup.IsVisibleChanged += (_, _) => _mouse.ReportMouseDown = _popup.IsVisible;
         _mouse.MouseDown += pt => _popup.OnGlobalMouseDown(pt);
 
@@ -178,7 +178,7 @@ internal sealed class AppController : IDisposable
         }
 
         ThemeHelper.ApplyWinFormsColorMode(_settings.Theme);
-        _popup.ApplyTheme(ThemeHelper.IsDark(_settings.Theme));
+        _popup.ApplyTheme(PopupStyles.Parse(_settings.PopupStyle), ThemeHelper.IsDark(_settings.Theme));
     }
 
     /// <summary>Fires when the user switches Windows between light and dark app mode (or changes colors).</summary>

@@ -5,7 +5,7 @@ using System.Windows.Input;
 namespace Milon;
 
 /// <summary>
-/// Run with: Milon.exe --selftest [--offline]
+/// Run with: Milon.exe --selftest [--offline] [--snapshots &lt;folder&gt;]  (snapshots: PNGs of every popup style)
 /// Results are printed to the console and written to %APPDATA%\Milon\selftest.log.
 /// </summary>
 internal static class SelfTest
@@ -27,7 +27,99 @@ internal static class SelfTest
         [{"word":"glad","score":100,"tags":["adj"]},{"word":"felicitous","score":50,"tags":["syn","adj"]},{"word":"x"}]
         """;
 
-    public static int Run(bool offline)
+    /// <summary>Lays out every popup style off-screen with sample content (no network).</summary>
+    private static IReadOnlyList<string> RenderPopups(string? snapshotFolder)
+    {
+        var rates = CurrencyService.ParseOpenErApi("""
+            {"result":"success","time_last_update_unix":1765065601,
+             "rates":{"USD":1,"ILS":3.7,"EUR":0.92,"GBP":0.8,"JPY":150.5,"CHF":0.88,"CAD":1.39,"AUD":1.53,"CNY":7.2,"INR":83.1,"MXN":17.2,"SEK":10.4,"NOK":10.6,"DKK":6.86,"PLN":4.0,"CZK":22.9,"HUF":355,"TRY":32,"BRL":5.0,"ZAR":18.3,"KRW":1330}}
+            """);
+        rates.FetchedUtc = DateTime.UtcNow; // fresh, so no download is started
+        var currency = new CurrencyService(new System.Net.Http.HttpClient(), Path.Combine(Path.GetTempPath(), "milon-selftest-rates.json"))
+        {
+            Current = rates,
+        };
+
+        var settings = new AppSettings();
+        using var http = new System.Net.Http.HttpClient();
+        var popup = new PopupWindow(
+            new TranslationService(http, () => 15), new ConverterEngine(currency), () => settings, () => { }, (_, _, _) => { }, null);
+        try
+        {
+            return popup.RenderSnapshots(SampleTranslate(), SampleLongTranslate(), SampleThesaurus(), snapshotFolder);
+        }
+        finally
+        {
+            popup.ForceClose();
+        }
+    }
+
+    private static LookupResult SampleTranslate()
+    {
+        var r = new LookupResult
+        {
+            Mode = LookupMode.Translate,
+            Query = "happy",
+            Source = Lang.English,
+            Target = Lang.Hebrew,
+            Translation = "שמח",
+            Transliteration = "sameach",
+            IsShortText = true,
+            Dictionary = new[]
+            {
+                new DictionaryGroup("adjective", "happy", new[]
+                {
+                    new DictionaryTerm("שמח", new[] { "happy", "glad", "joyful", "cheerful" }, 0.5),
+                    new DictionaryTerm("מאושר", new[] { "happy", "blissful" }, 0.2),
+                    new DictionaryTerm("עליז", new[] { "cheerful", "merry", "jolly" }, 0.1),
+                }),
+            },
+        };
+        r.SourceSynonyms = new[] { new WordGroup("adjective", new[] { "cheerful", "glad", "joyful", "merry", "content", "delighted", "pleased" }) };
+        r.TargetSynonymsFor = "שמח";
+        r.TargetSynonyms = new[] { new WordGroup("adjective", new[] { "מאושר", "עליז", "שש", "צוהל", "מרוצה" }) };
+        return r;
+    }
+
+    private static LookupResult SampleLongTranslate() => new()
+    {
+        Mode = LookupMode.Translate,
+        Query = "שלום, מה שלומך היום? אני מקווה שהכול בסדר.",
+        Source = Lang.Hebrew,
+        Target = Lang.English,
+        Translation = "Hello, how are you today? I hope everything is fine.",
+        IsShortText = false,
+    };
+
+    private static LookupResult SampleThesaurus()
+    {
+        var r = new LookupResult
+        {
+            Mode = LookupMode.Thesaurus,
+            Query = "happy",
+            Source = Lang.English,
+            Target = Lang.Hebrew,
+            Translation = "שמח",
+            IsShortText = true,
+            Definitions = new[]
+            {
+                new DefinitionGroup("adjective", new[] { new DefinitionEntry("feeling or showing pleasure or contentment.", "Melissa came in looking happy and excited") }),
+            },
+            Dictionary = new[]
+            {
+                new DictionaryGroup("adjective", "happy", new[]
+                {
+                    new DictionaryTerm("שמח", Array.Empty<string>(), 0.5),
+                    new DictionaryTerm("מאושר", Array.Empty<string>(), 0.2),
+                }),
+            },
+        };
+        r.SourceSynonyms = new[] { new WordGroup("adjective", new[] { "cheerful", "glad", "joyful", "merry", "content" }) };
+        r.Antonyms = new[] { "sad", "unhappy", "miserable" };
+        return r;
+    }
+
+    public static int Run(bool offline, string? snapshotFolder = null)
     {
         NativeMethods.AttachConsole(NativeMethods.ATTACH_PARENT_PROCESS);
         try
@@ -250,6 +342,32 @@ internal static class SelfTest
                 && engine.TargetFor(UnitCategory.Currency, "ILS", "ILS") == "USD");
             Check("currency names", CurrencyCatalog.NameOf("ILS").Length > 3 && CurrencyCatalog.All.Count > 100, CurrencyCatalog.NameOf("ILS"));
             Write($"INFO  Home currency from Windows region: {CurrencyCatalog.Home(null)}");
+        });
+
+        Try("popup styles", () =>
+        {
+            Check("default popup style is Bridge", new AppSettings().PopupStyle == "Bridge" && PopupStyles.Parse(null) == PopupStyle.Bridge);
+            Check("parse popup style", PopupStyles.Parse("ticket") == PopupStyle.Ticket && PopupStyles.Parse("Dictionary") == PopupStyle.Dictionary
+                && PopupStyles.Parse("bogus") == PopupStyle.Bridge && PopupStyles.Parse("2") == PopupStyle.Bridge);
+            Check("old settings default to Bridge", SettingsStore.Deserialize("""{"Theme":"Dark"}""")?.PopupStyle == "Bridge");
+        });
+
+        Try("popup rendering", () =>
+        {
+            var rendered = RenderPopups(snapshotFolder);
+            foreach (var line in rendered)
+            {
+                // "Bridge-light/translate: 520x413"
+                var size = line[(line.LastIndexOf(' ') + 1)..].Split('x');
+                var ok = double.TryParse(size[0], out var w) && double.TryParse(size[1], out var h) && w >= 519 && w <= 521 && h > 120 && h < 1400;
+                Check($"render {line}", ok);
+            }
+
+            Check("rendered 3 styles x 2 themes x 5 views", rendered.Count == 30, rendered.Count.ToString());
+            if (snapshotFolder != null)
+            {
+                Write($"INFO  Snapshots saved to {snapshotFolder}");
+            }
         });
 
         if (!offline)

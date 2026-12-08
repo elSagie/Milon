@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Milon 1.1 – popup redesign concepts</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 28px 40px;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    background: #e9ebf0; color: #1f2328;
+  }
+  body.page-dark { background: #0c0e12; color: #e6e8ec; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lead { margin: 0 0 16px; font-size: 13.5px; opacity: .75; max-width: 900px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 22px; font-size: 13px; }
+  .seg { display: inline-flex; border-radius: 8px; overflow: hidden; border: 1px solid #c8ccd6; }
+  body.page-dark .seg { border-color: #333843; }
+  .seg button {
+    border: 0; background: transparent; color: inherit; font: inherit; padding: 5px 12px; cursor: pointer;
+  }
+  .seg button.on { background: #2b3445; color: #fff; }
+  body.page-dark .seg button.on { background: #e6e8ec; color: #111; }
+  .ctl-label { margin-right: 6px; opacity: .7; }
+  .gallery { display: flex; flex-wrap: wrap; gap: 30px; align-items: flex-start; }
+  .concept { width: 460px; }
+  .concept h2 { font-size: 15px; margin: 0 0 3px; }
+  .concept p { font-size: 12.5px; margin: 0 0 12px; opacity: .72; line-height: 1.45; min-height: 54px; }
+  .common { margin-top: 30px; font-size: 13px; max-width: 980px; line-height: 1.55; opacity: .85; }
+  .common li { margin-bottom: 3px; }
+
+  /* ---------------- popup (shared structure) ---------------- */
+  .popup {
+    width: 460px; background: var(--bg); color: var(--ink); border-radius: 12px; overflow: hidden;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .20), 0 0 0 1px var(--line);
+    font-family: var(--font-ui);
+  }
+  .head {
+    display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px;
+    background: var(--head-bg); color: var(--head-ink); border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+  .mark {
+    width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center;
+    background: var(--accent); color: var(--mark-ink); font-family: var(--font-he); font-size: 14px; font-weight: 700;
+  }
+  .tabs { display: flex; gap: 2px; margin-left: auto; }
+  .tab {
+    border: 0; background: none; color: var(--head-muted); font: inherit; font-size: 12.5px;
+    padding: 4px 9px; border-radius: 6px; cursor: pointer;
+  }
+  .tab.on { color: var(--tab-on-ink); background: var(--tab-on); }
+  .icons { display: flex; gap: 1px; }
+  .icon {
+    width: 26px; height: 26px; border: 0; background: none; color: var(--head-muted);
+    border-radius: 6px; display: grid; place-items: center; cursor: pointer;
+  }
+  .icon svg { width: 14px; height: 14px; }
+  .tab:hover, .icon:hover { background: var(--hover); }
+
+  .pair { position: relative; display: grid; grid-template-columns: 1fr 1fr; margin: 14px 14px 6px; }
+  .side { padding: 12px 15px 13px; min-width: 0; }
+  .lang { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .code { font-size: 9.5px; font-weight: 700; letter-spacing: .07em; padding: 1px 5px 2px; border-radius: 4px; }
+  .src .code { background: var(--src-ink); color: var(--src); }
+  .tgt .code { background: var(--tgt-ink); color: var(--tgt); }
+  .word { font-family: var(--font-head); font-size: 29px; line-height: 1.12; font-weight: 600; overflow-wrap: anywhere; }
+  .side[dir="rtl"] .word { font-family: var(--font-he); }
+  .src .word { color: var(--src-ink); }
+  .tgt .word { color: var(--tgt-ink); }
+  .unit { font-size: 17px; font-weight: 600; opacity: .7; margin-right: 3px; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .alts { font-size: 12.5px; margin-top: 7px; color: var(--ink); }
+  .alts .dim { color: var(--muted); }
+  .badge {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2;
+    width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--bg); color: var(--accent); border: 1.5px solid var(--accent); font-size: 14px; font-weight: 700;
+  }
+
+  .body { padding: 2px 16px 12px; }
+  .sec { margin-top: 12px; }
+  .sec-t { font-size: 11.5px; font-weight: 600; color: var(--accent); margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+  .sec-t::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .pos { font-size: 11.5px; font-style: italic; color: var(--muted); margin: 7px 0 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    font-size: 13px; padding: 2px 9px 3px; border-radius: 999px; cursor: pointer;
+    background: var(--chip); color: var(--ink); border: 1px solid transparent;
+  }
+  .chip.c-src { background: var(--src-chip); color: var(--src-ink); border-color: var(--src-line); }
+  .chip.c-tgt { background: var(--tgt-chip); color: var(--tgt-ink); border-color: var(--tgt-line); }
+  .chip:hover { filter: brightness(.94); }
+  .drow { display: flex; gap: 10px; align-items: baseline; padding: 2px 0; }
+  .drow .back { font-size: 12.5px; color: var(--muted); }
+  .defn { font-size: 13px; line-height: 1.45; }
+  .defn i { color: var(--muted); }
+  .foot {
+    display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; color: var(--muted);
+    padding: 8px 16px; border-top: 1px solid var(--line); background: var(--foot-bg);
+  }
+  .foot a { color: var(--accent); text-decoration: none; cursor: pointer; }
+
+  /* ---------------- A · Dictionary page ---------------- */
+  .dict {
+    --font-ui: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+    --font-head: Georgia, Cambria, serif;
+    --font-he: "Frank Ruehl CLM", FrankRuehl, David, "Times New Roman", serif;
+    --bg: #fbf6ec; --ink: #24212b; --muted: #7d7366; --line: #e4d9c5; --accent: #2c3e8c; --mark-ink: #fbf6ec;
+    --head-bg: #f3ebdb; --head-ink: #24212b; --head-muted: #7d7366; --foot-bg: #f6efe1;
+    --tab-on: #fffdf7; --tab-on-ink: #2c3e8c; --hover: rgba(44, 62, 140, .08);
+    --src: #fffdf8; --src-ink: #2c3e8c; --src-chip: #eef0fa; --src-line: #d6dbf1;
+    --tgt: #fffdf8; --tgt-ink: #9a3b1e; --tgt-chip: #f8ece4; --tgt-line: #edd3c5;
+    --chip: #efe7d6;
+  }
+  .dict.dark {
+    --bg: #1f1d1a; --ink: #efe8da; --muted: #a89e8f; --line: #3d3832; --accent: #a9b8ff; --mark-ink: #1f1d1a;
+    --head-bg: #191714; --head-ink: #efe8da; --head-muted: #a89e8f; --foot-bg: #1b1916;
+    --tab-on: #2b2824; --tab-on-ink: #a9b8ff; --hover: rgba(169, 184, 255, .10);
+    --src: #26231f; --src-ink: #a9b8ff; --src-chip: #262a3d; --src-line: #353b57;
+    --tgt: #26231f; --tgt-ink: #f0a27f; --tgt-chip: #3a2820; --tgt-line: #573a2c;
+    --chip: #2e2a25;
+  }
+  .dict .pair { border: 3px double var(--accent); border-radius: 3px; background: var(--src); }
+  .dict .tgt { border-left: 1px solid var(--line); }
+  .dict .word { font-weight: 500; }
+  .dict .sec-t { font-family: var(--font-head); font-variant: small-caps; letter-spacing: .05em; font-size: 13.5px; font-weight: 500; }
+  .dict .chip { border-radius: 3px; }
+  .dict .tab.on { box-shadow: inset 0 -2px 0 var(--accent); border-radius: 4px 4px 0 0; }
+
+  /* ---------------- B · Bridge ---------------- */
+  .bridge {
+    --font-ui: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+    --font-head: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    --font-he: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif;
+    --bg: #ffffff; --ink: #1b1f27; --muted: #667085; --line: #e6e8ef; --accent: #5b4bdb; --mark-ink: #fff;
+    --head-bg: #fafbff; --head-ink: #1b1f27; --head-muted: #667085; --foot-bg: #fafbff;
+    --tab-on: #ece9ff; --tab-on-ink: #4535c7; --hover: rgba(91, 75, 219, .08);
+    --src: #e6f6f2; --src-ink: #0f766e; --src-chip: #e6f6f2; --src-line: #c3ebe1;
+    --tgt: #f0ecff; --tgt-ink: #5b4bdb; --tgt-chip: #f0ecff; --tgt-line: #dcd4ff;
+    --chip: #f1f3f7;
+  }
+  .bridge.dark {
+    --bg: #16181d; --ink: #eef0f4; --muted: #9aa3b2; --line: #2a2e37; --accent: #a99cff; --mark-ink: #16181d;
+    --head-bg: #1b1e24; --head-ink: #eef0f4; --head-muted: #9aa3b2; --foot-bg: #1b1e24;
+    --tab-on: #2a2550; --tab-on-ink: #c9c0ff; --hover: rgba(169, 156, 255, .10);
+    --src: #10302b; --src-ink: #5eead4; --src-chip: #10302b; --src-line: #1d4a42;
+    --tgt: #251f47; --tgt-ink: #c2b8ff; --tgt-chip: #251f47; --tgt-line: #3a3270;
+    --chip: #232730;
+  }
+  .bridge .pair { gap: 16px; }
+  .bridge .side { border-radius: 14px; }
+  .bridge .src { background: var(--src); }
+  .bridge .tgt { background: var(--tgt); }
+  .bridge .badge {
+    width: 34px; height: 34px; background: var(--accent); color: var(--mark-ink); border: 4px solid var(--bg);
+    font-size: 15px;
+  }
+  .bridge .sec-t { color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; }
+  .bridge .word { font-weight: 650; }
+
+  /* ---------------- C · Ticket ---------------- */
+  .ticket {
+    --font-ui: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+    --font-head: "Bahnschrift SemiBold", Bahnschrift, "Segoe UI", sans-serif;
+    --font-he: "Segoe UI", Arial, sans-serif;
+    --bg: #ffffff; --ink: #1d1d1f; --muted: #7b7566; --line: #e8dcbd; --accent: #e4572e; --mark-ink: #fff;
+    --head-bg: #1d1d1f; --head-ink: #f5f1e6; --head-muted: #b9b2a2; --foot-bg: #fbf8ef;
+    --tab-on: #e4572e; --tab-on-ink: #fff; --hover: rgba(255, 255, 255, .10);
+    --src: #fff4d6; --src-ink: #1d1d1f; --src-chip: #fff4d6; --src-line: #f0dfae;
+    --tgt: #fff4d6; --tgt-ink: #c8431c; --tgt-chip: #fde5dc; --tgt-line: #f6c6b5;
+    --chip: #f3efe4;
+  }
+  .ticket.dark {
+    --bg: #141414; --ink: #f5f1e6; --muted: #a59e8c; --line: #3a3426; --accent: #ff7a50; --mark-ink: #141414;
+    --head-bg: #000000; --head-ink: #f5f1e6; --head-muted: #a59e8c; --foot-bg: #181816;
+    --tab-on: #ff7a50; --tab-on-ink: #141414;
+    --src: #2a2416; --src-ink: #f5f1e6; --src-chip: #2a2416; --src-line: #463c22;
+    --tgt: #2a2416; --tgt-ink: #ff8a62; --tgt-chip: #3a2219; --tgt-line: #5a3224;
+    --chip: #222120;
+  }
+  .ticket .pair { background: var(--src); border-radius: 10px; border: 1px solid var(--line); }
+  .ticket .tgt { border-left: 2px dashed var(--line); }
+  .ticket .pair::before, .ticket .pair::after {
+    content: ""; position: absolute; left: 50%; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--bg); transform: translateX(-50%); z-index: 1;
+  }
+  .ticket .pair::before { top: -11px; }
+  .ticket .pair::after { bottom: -11px; }
+  .ticket .badge {
+    width: auto; height: auto; border-radius: 4px; padding: 2px 6px 3px; border: 0;
+    background: var(--accent); color: var(--mark-ink); font: 700 10px/1.2 Bahnschrift, "Segoe UI", sans-serif;
+    letter-spacing: .08em; transform: translate(-50%, -50%) rotate(-7deg);
+  }
+  .ticket .lang, .ticket .sec-t, .ticket .foot, .ticket .tab {
+    font-family: Bahnschrift, "Segoe UI", sans-serif; text-transform: uppercase; letter-spacing: .07em;
+  }
+  .ticket .tab { font-size: 11px; }
+  .ticket .sec-t { color: var(--ink); font-size: 10.5px; }
+  .ticket .sec-t::after { background: none; height: 0; border-top: 1px dashed var(--line); }
+  .ticket .chip { border-radius: 4px; }
+  .ticket .foot { font-size: 10.5px; }
+  .ticket .mark { border-radius: 3px; }
+</style>
+</head>
+<body>
+  <h1>Milon 1.1 – popup redesign concepts</h1>
+  <p class="lead">
+    Three directions for the popup. Each one frames the selected word and its translation in a divided panel.
+    The tabs, mode and example switches are clickable. Words in the body are color-coded to match their side of the frame.
+  </p>
+
+  <div class="controls">
+    <span><span class="ctl-label">Mode</span><span class="seg" id="modeSeg"></span></span>
+    <span><span class="ctl-label">Example</span><span class="seg" id="exSeg"></span></span>
+    <span><span class="ctl-label">Theme</span><span class="seg" id="themeSeg"></span></span>
+  </div>
+
+  <div class="gallery" id="gallery"></div>
+
+  <div class="common">
+    <b>In every concept</b>
+    <ul>
+      <li><b>Same frame in all modes:</b> Translate and Thesaurus show word | translation, and Convert shows amount | result.</li>
+      <li><b>Language tags</b> (EN / HE / USD) mark each side. Hebrew is always right-to-left in its own half.</li>
+      <li><b>Color-coded chips:</b> body words use the color of their half of the frame, so you can tell which language each list is in at a glance.</li>
+      <li><b>Small Milon wordmark</b> (מ) in the header replaces the plain title text.</li>
+      <li><b>Light and dark:</b> both versions, following Windows as today.</li>
+    </ul>
+  </div>
+
+<script>
+  const concepts = [
+    { id: "dict", title: "A · Dictionary page",
+      desc: "Warm paper tone, serif headwords and a double-rule frame, like an entry in a printed bilingual dictionary. Calm and bookish; ink blue for one language, terracotta for the other." },
+    { id: "bridge", title: "B · Bridge",
+      desc: "Two colored tiles joined by an arrow badge: teal for the source language, violet for the target. Modern and bright; the colors carry through to the chips below." },
+    { id: "ticket", title: "C · Ticket",
+      desc: "A ticket stub with a perforated divider and a tilted language stamp, a black header bar and Bahnschrift labels. The most playful and distinctive option." }
+  ];
+
+  const data = {
+    en: {
+      src: { code: "EN", lang: "English", word: "happy", note: "/ˈhæp.i/ · adjective", dir: "ltr" },
+      tgt: { code: "HE", lang: "עברית", word: "שמח", note: "sameach", dir: "rtl", alts: ["מאושר", "עליז", "שבע רצון"] },
+      dict: [{ pos: "adjective", rows: [["שמח", "happy, glad, joyful, cheerful"], ["מאושר", "happy, blissful"], ["עליז", "cheerful, merry, jolly"]] }],
+      synSrc: { title: "Synonyms · English", groups: [{ pos: "adjective", words: ["cheerful", "glad", "joyful", "merry", "content", "delighted", "pleased", "jolly"] }] },
+      synTgt: { title: "מילים נרדפות · עברית", words: ["מאושר", "עליז", "שש", "צוהל", "מרוצה", "שבע רצון"] },
+      antonyms: ["sad", "unhappy", "miserable", "gloomy"],
+      definition: ["feeling or showing pleasure or contentment.", "Melissa came in looking happy and excited"]
+    },
+    he: {
+      src: { code: "HE", lang: "עברית", word: "שלום", note: "shalom · שם עצם", dir: "rtl" },
+      tgt: { code: "EN", lang: "English", word: "hello", note: "interjection", dir: "ltr", alts: ["peace", "hi", "goodbye"] },
+      dict: [{ pos: "noun", rows: [["peace", "שלום, שלווה"], ["well-being", "שלום, רווחה"]] },
+             { pos: "interjection", rows: [["hello", "שלום, היי"], ["goodbye", "שלום, להתראות"]] }],
+      synSrc: { title: "מילים נרדפות · עברית", groups: [{ pos: "noun", words: ["שלווה", "רוגע", "השקט", "פיוס", "הרמוניה"] }] },
+      synTgt: { title: "Synonyms of “hello” · English", words: ["hi", "greetings", "hey", "howdy", "welcome"] },
+      antonyms: [],
+      definition: null
+    }
+  };
+
+  const convertData = {
+    src: { code: "USD", lang: "US Dollar", word: "1,200", unit: "$", dir: "ltr" },
+    tgt: { code: "ILS", lang: "Israeli New Shekel", word: "4,440.00", unit: "₪", dir: "ltr", note: "1 USD = 3.7000 ILS" },
+    others: ["€1,104.00", "£960.00", "¥180,600", "CHF 1,056.00", "C$1,668.00", "A$1,836.00"]
+  };
+
+  const state = { mode: "Translate", ex: "en", theme: "light" };
+
+  const svg = {
+    pin: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10 1.5 14.5 6l-2.6 1.3-2.8 2.8.4 3.1-1.2 1.2L5.4 11.5 2 15M5.4 11.5 1.5 7.6l1.2-1.2 3.1.4 2.8-2.8z"/></svg>',
+    copy: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>',
+    gear: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>',
+    close: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>'
+  };
+
+  function chips(words, cls) {
+    return '<div class="chips">' + words.map(w => `<span class="chip ${cls}">${w}</span>`).join("") + "</div>";
+  }
+
+  function sideHtml(side) {
+    const unit = side.unit ? `<span class="unit">${side.unit}</span>` : "";
+    const note = side.note ? `<div class="note">${side.note}</div>` : "";
+    const alts = side.alts
+      ? `<div class="alts"><span class="dim">${side.dir === "rtl" ? "גם:" : "also:"}</span> ${side.alts.join(" · ")}</div>` : "";
+    return `<div class="lang"><span class="code">${side.code}</span>${side.lang}</div><div class="word">${unit}${side.word}</div>${note}${alts}`;
+  }
+
+  function popupHtml(variant) {
+    const d = data[state.ex];
+    const isConvert = state.mode === "Convert";
+    const src = isConvert ? convertData.src : d.src;
+    const tgt = isConvert ? convertData.tgt : d.tgt;
+    const badge = variant === "ticket" ? `${src.code} → ${tgt.code}` : "→";
+
+    let body = "";
+    if (state.mode === "Translate") {
+      body += '<div class="sec"><div class="sec-t">Dictionary</div>';
+      for (const g of d.dict) {
+        body += `<div class="pos">${g.pos}</div>`;
+        for (const [w, back] of g.rows) {
+          body += `<div class="drow" dir="${d.tgt.dir}"><span class="chip c-tgt">${w}</span><span class="back" dir="${d.src.dir}">${back}</span></div>`;
+        }
+      }
+      body += "</div>";
+      body += `<div class="sec"><div class="sec-t">${d.synSrc.title}</div>`;
+      for (const g of d.synSrc.groups) body += `<div class="pos">${g.pos}</div><div dir="${d.src.dir}">${chips(g.words, "c-src")}</div>`;
+      body += "</div>";
+      body += `<div class="sec"><div class="sec-t">${d.synTgt.title}</div><div dir="${d.tgt.dir}">${chips(d.synTgt.words, "c-tgt")}</div></div>`;
+    } else if (state.mode === "Thesaurus") {
+      body += `<div class="sec"><div class="sec-t">${d.synSrc.title}</div>`;
+      for (const g of d.synSrc.groups) body += `<div class="pos">${g.pos}</div><div dir="${d.src.dir}">${chips(g.words, "c-src")}</div>`;
+      body += "</div>";
+      if (d.antonyms.length) body += `<div class="sec"><div class="sec-t">Antonyms</div>${chips(d.antonyms, "")}</div>`;
+      if (d.definition) {
+        body += `<div class="sec"><div class="sec-t">Definition</div><div class="defn">1. ${d.definition[0]}<br><i>“${d.definition[1]}”</i></div></div>`;
+      }
+      body += `<div class="sec"><div class="sec-t">Translations</div><div dir="${d.tgt.dir}">${chips([d.tgt.word].concat(d.tgt.alts), "c-tgt")}</div></div>`;
+    } else {
+      body += `<div class="sec"><div class="sec-t">Other currencies</div>${chips(convertData.others, "")}</div>`;
+    }
+
+    const foot = isConvert
+      ? '<span>Updated 8 Dec 2026 09:00 · <a>Update rates</a></span><span>Ctrl+C copies</span>'
+      : '<span>Open in <a>Morfix</a> · <a>Google Translate</a></span><span>Esc closes</span>';
+
+    const tabs = ["Translate", "Thesaurus", "Convert"]
+      .map(t => `<button class="tab${t === state.mode ? " on" : ""}" onclick="setMode('${t}')">${t}</button>`).join("");
+
+    return `
+      <div class="popup ${variant} ${state.theme}">
+        <div class="head">
+          <div class="brand"><span class="mark">מ</span>Milon</div>
+          <div class="tabs">${tabs}</div>
+          <div class="icons">
+            <button class="icon" title="Pin">${svg.pin}</button>
+            <button class="icon" title="Copy">${svg.copy}</button>
+            <button class="icon" title="Settings">${svg.gear}</button>
+            <button class="icon" title="Close">${svg.close}</button>
+          </div>
+        </div>
+        <div class="pair">
+          <div class="side src" dir="${src.dir}">${sideHtml(src)}</div>
+          <div class="side tgt" dir="${tgt.dir}">${sideHtml(tgt)}</div>
+          <div class="badge">${badge}</div>
+        </div>
+        <div class="body">${body}</div>
+        <div class="foot">${foot}</div>
+      </div>`;
+  }
+
+  function segment(id, options, key) {
+    const el = document.getElementById(id);
+    el.innerHTML = options.map(([value, label]) =>
+      `<button class="${state[key] === value ? "on" : ""}" onclick="setState('${key}','${value}')">${label}</button>`).join("");
+  }
+
+  function render() {
+    segment("modeSeg", [["Translate", "Translate"], ["Thesaurus", "Thesaurus"], ["Convert", "Convert"]], "mode");
+    segment("exSeg", [["en", "happy → שמח"], ["he", "שלום → hello"]], "ex");
+    segment("themeSeg", [["light", "Light"], ["dark", "Dark"]], "theme");
+    document.body.classList.toggle("page-dark", state.theme === "dark");
+    document.getElementById("gallery").innerHTML = concepts.map(c =>
+      `<div class="concept"><h2>${c.title}</h2><p>${c.desc}</p>${popupHtml(c.id)}</div>`).join("");
+  }
+
+  function setState(key, value) { state[key] = value; render(); }
+  function setMode(mode) { setState("mode", mode); }
+
+  render();
+</script>
+</body>
+</html>

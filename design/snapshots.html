@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Milon 1.1 – real popup screenshots</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 22px 26px 40px; background: #e9ebf0; color: #1f2328;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  body.page-dark { background: #0c0e12; color: #e6e8ec; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lead { margin: 0 0 16px; font-size: 13.5px; opacity: .75; max-width: 920px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 20px; font-size: 13px; }
+  .seg { display: inline-flex; border-radius: 8px; overflow: hidden; border: 1px solid #c8ccd6; }
+  body.page-dark .seg { border-color: #333843; }
+  .seg button { border: 0; background: transparent; color: inherit; font: inherit; padding: 5px 12px; cursor: pointer; }
+  .seg button.on { background: #2b3445; color: #fff; }
+  body.page-dark .seg button.on { background: #e6e8ec; color: #111; }
+  .ctl-label { margin-right: 6px; opacity: .7; }
+  .gallery { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; }
+  figure { margin: 0; width: 440px; }
+  figure img { width: 440px; display: block; }
+  figcaption { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+  figcaption span { font-weight: 400; opacity: .65; font-size: 12.5px; }
+</style>
+</head>
+<body>
+  <h1>Milon 1.1 – real popup screenshots</h1>
+  <p class="lead">
+    These are rendered by the actual app (<code>Milon.exe --selftest --offline --snapshots design\snapshots</code>),
+    not the mockup. Pick a view and theme to compare the three styles.
+  </p>
+  <div class="controls">
+    <span><span class="ctl-label">View</span><span class="seg" id="viewSeg"></span></span>
+    <span><span class="ctl-label">Theme</span><span class="seg" id="themeSeg"></span></span>
+  </div>
+  <div class="gallery" id="gallery"></div>
+
+<script>
+  const styles = [
+    ["Bridge", "B · Bridge", "default"],
+    ["Dictionary", "A · Dictionary page", ""],
+    ["Ticket", "C · Ticket", ""]
+  ];
+  const views = [
+    ["translate", "Translate"], ["translate-long", "Long sentence"], ["thesaurus", "Thesaurus"],
+    ["convert", "Convert"], ["prompt", "Empty (type a word)"]
+  ];
+  const state = { view: "translate", theme: "light" };
+
+  function segment(id, options, key) {
+    document.getElementById(id).innerHTML = options.map(([value, label]) =>
+      `<button class="${state[key] === value ? "on" : ""}" onclick="pick('${key}','${value}')">${label}</button>`).join("");
+  }
+
+  function render() {
+    segment("viewSeg", views, "view");
+    segment("themeSeg", [["light", "Light"], ["dark", "Dark"]], "theme");
+    document.body.classList.toggle("page-dark", state.theme === "dark");
+    document.getElementById("gallery").innerHTML = styles.map(([id, title, note]) =>
+      `<figure><figcaption>${title} ${note ? `<span>(${note})</span>` : ""}</figcaption>
+       <img src="snapshots/${id}-${state.theme}-${state.view}.png" alt="${title}"></figure>`).join("");
+  }
+
+  function pick(key, value) { state[key] = value; render(); }
+  render();
+</script>
+</body>
+</html>

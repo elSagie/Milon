@@ -30,6 +30,8 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; }
     /// <summary>"System" follows the Windows app mode; "Light" or "Dark" force a theme.</summary>
     public string Theme { get; set; } = "System";
+    /// <summary>"Bridge" (default), "Dictionary" or "Ticket".</summary>
+    public string PopupStyle { get; set; } = nameof(Milon.PopupStyle.Bridge);
     public double PopupFontSize { get; set; } = 14;
     public int MaxSynonymsPerGroup { get; set; } = 15;
     public bool FirstRunTipShown { get; set; }
@@ -98,6 +100,7 @@ public sealed class SettingsStore
             settings.LastUnits ??= new();
             settings.HomeCurrency ??= "";
             settings.LastConvertCategory ??= nameof(UnitCategory.Currency);
+            settings.PopupStyle ??= nameof(Milon.PopupStyle.Bridge);
         }
 
         return settings;

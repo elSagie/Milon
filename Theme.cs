@@ -5,44 +5,168 @@ using Microsoft.Win32;
 
 namespace Milon;
 
-/// <summary>Colors used by the popup card.</summary>
-internal sealed class Palette
+/// <summary>Look of the popup (see design\popup-mockup.html).</summary>
+public enum PopupStyle
 {
-    public static readonly Palette Light = new(
-        accent: 0x005FB8, ink: 0x1F2328, muted: 0x5F6B7A, error: 0xB42318, line: 0xD5DBE3,
-        headerBg: 0xF3F6FA, cardBg: 0xFFFFFF, chipBg: 0xE9F0FA, activeBg: 0xCFE0F7);
+    Bridge,
+    Dictionary,
+    Ticket,
+}
 
-    // Close to the Windows 11 dark surfaces (Mica/flyout greys, light-blue accent text).
-    public static readonly Palette Dark = new(
-        accent: 0x60CDFF, ink: 0xF2F2F2, muted: 0xA9B1BB, error: 0xFF99A4, line: 0x3F444B,
-        headerBg: 0x202327, cardBg: 0x2B2D31, chipBg: 0x383C43, activeBg: 0x2F4A66);
+internal static class PopupStyles
+{
+    public static PopupStyle Parse(string? value) =>
+        Enum.TryParse<PopupStyle>(value, ignoreCase: true, out var style) && Enum.IsDefined(style) && !int.TryParse(value, out _)
+            ? style
+            : PopupStyle.Bridge;
 
-    private Palette(int accent, int ink, int muted, int error, int line, int headerBg, int cardBg, int chipBg, int activeBg)
+    public static string DisplayName(PopupStyle style) => style switch
     {
-        Accent = Make(accent);
-        Ink = Make(ink);
-        Muted = Make(muted);
-        Error = Make(error);
-        Line = Make(line);
-        HeaderBg = Make(headerBg);
-        CardBg = Make(cardBg);
-        ChipBg = Make(chipBg);
-        ActiveBg = Make(activeBg);
+        PopupStyle.Bridge => "Bridge – colored tiles (default)",
+        PopupStyle.Dictionary => "Dictionary page – serif, paper tones",
+        _ => "Ticket – stub with a language stamp",
+    };
+}
+
+/// <summary>Colors, fonts and shapes of one popup style in light or dark mode.</summary>
+internal sealed class Skin
+{
+    private static readonly Dictionary<(PopupStyle, bool), Skin> Cache = new();
+
+    private Skin()
+    {
     }
 
-    public SolidColorBrush Accent { get; }
-    public SolidColorBrush Ink { get; }
-    public SolidColorBrush Muted { get; }
-    public SolidColorBrush Error { get; }
-    public SolidColorBrush Line { get; }
-    public SolidColorBrush HeaderBg { get; }
-    public SolidColorBrush CardBg { get; }
-    public SolidColorBrush ChipBg { get; }
-    public SolidColorBrush ActiveBg { get; }
+    public PopupStyle Style { get; private init; }
+    public bool Dark { get; private init; }
 
-    private static SolidColorBrush Make(int rgb)
+    public SolidColorBrush Bg { get; private init; } = null!;
+    public SolidColorBrush Ink { get; private init; } = null!;
+    public SolidColorBrush Muted { get; private init; } = null!;
+    public SolidColorBrush Error { get; private init; } = null!;
+    public SolidColorBrush Line { get; private init; } = null!;
+    public SolidColorBrush Accent { get; private init; } = null!;
+    /// <summary>Text drawn on top of the accent color (logo mark, badges).</summary>
+    public SolidColorBrush MarkInk { get; private init; } = null!;
+    public SolidColorBrush HeadBg { get; private init; } = null!;
+    public SolidColorBrush HeadInk { get; private init; } = null!;
+    public SolidColorBrush HeadMuted { get; private init; } = null!;
+    public SolidColorBrush FootBg { get; private init; } = null!;
+    public SolidColorBrush TabOn { get; private init; } = null!;
+    public SolidColorBrush TabOnInk { get; private init; } = null!;
+    // Source half of the frame and the words in the source language.
+    public SolidColorBrush Src { get; private init; } = null!;
+    public SolidColorBrush SrcInk { get; private init; } = null!;
+    public SolidColorBrush SrcChip { get; private init; } = null!;
+    public SolidColorBrush SrcLine { get; private init; } = null!;
+    // Target half of the frame and the words in the target language.
+    public SolidColorBrush Tgt { get; private init; } = null!;
+    public SolidColorBrush TgtInk { get; private init; } = null!;
+    public SolidColorBrush TgtChip { get; private init; } = null!;
+    public SolidColorBrush TgtLine { get; private init; } = null!;
+    public SolidColorBrush Chip { get; private init; } = null!;
+
+    public FontFamily UiFont { get; private init; } = null!;
+    public FontFamily HeadFont { get; private init; } = null!;
+    public FontFamily HebrewFont { get; private init; } = null!;
+    public FontFamily LabelFont { get; private init; } = null!;
+    public FontWeight HeadWeight { get; private init; }
+    /// <summary>Upper-case labels (language names, tabs, section titles).</summary>
+    public bool UpperLabels { get; private init; }
+    public double ChipRadius { get; private init; }
+    public double TagRadius { get; private init; }
+    public double MarkRadius { get; private init; }
+
+    public static Skin Get(PopupStyle style, bool dark)
     {
-        var brush = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+        lock (Cache)
+        {
+            if (!Cache.TryGetValue((style, dark), out var skin))
+            {
+                skin = Create(style, dark);
+                Cache[(style, dark)] = skin;
+            }
+
+            return skin;
+        }
+    }
+
+    private static Skin Create(PopupStyle style, bool dark)
+    {
+        // bg, ink, muted, line, accent, markInk, headBg, headInk, headMuted, footBg, tabOn, tabOnInk,
+        // src, srcInk, srcChip, srcLine, tgt, tgtInk, tgtChip, tgtLine, chip
+        string[] c = (style, dark) switch
+        {
+            (PopupStyle.Dictionary, false) => new[]
+            {
+                "#FBF6EC", "#24212B", "#7D7366", "#E4D9C5", "#2C3E8C", "#FBF6EC", "#F3EBDB", "#24212B", "#7D7366", "#F6EFE1", "#FFFDF7", "#2C3E8C",
+                "#FFFDF8", "#2C3E8C", "#EEF0FA", "#D6DBF1", "#FFFDF8", "#9A3B1E", "#F8ECE4", "#EDD3C5", "#EFE7D6",
+            },
+            (PopupStyle.Dictionary, true) => new[]
+            {
+                "#1F1D1A", "#EFE8DA", "#A89E8F", "#3D3832", "#A9B8FF", "#1F1D1A", "#191714", "#EFE8DA", "#A89E8F", "#1B1916", "#2B2824", "#A9B8FF",
+                "#26231F", "#A9B8FF", "#262A3D", "#353B57", "#26231F", "#F0A27F", "#3A2820", "#573A2C", "#2E2A25",
+            },
+            (PopupStyle.Ticket, false) => new[]
+            {
+                "#FFFFFF", "#1D1D1F", "#7B7566", "#E8DCBD", "#E4572E", "#FFFFFF", "#1D1D1F", "#F5F1E6", "#B9B2A2", "#FBF8EF", "#E4572E", "#FFFFFF",
+                "#FFF4D6", "#1D1D1F", "#FFF4D6", "#F0DFAE", "#FFF4D6", "#C8431C", "#FDE5DC", "#F6C6B5", "#F3EFE4",
+            },
+            (PopupStyle.Ticket, true) => new[]
+            {
+                "#141414", "#F5F1E6", "#A59E8C", "#3A3426", "#FF7A50", "#141414", "#000000", "#F5F1E6", "#A59E8C", "#181816", "#FF7A50", "#141414",
+                "#2A2416", "#F5F1E6", "#2A2416", "#463C22", "#2A2416", "#FF8A62", "#3A2219", "#5A3224", "#222120",
+            },
+            (_, true) => new[]
+            {
+                "#16181D", "#EEF0F4", "#9AA3B2", "#2A2E37", "#A99CFF", "#16181D", "#1B1E24", "#EEF0F4", "#9AA3B2", "#1B1E24", "#2A2550", "#C9C0FF",
+                "#10302B", "#5EEAD4", "#10302B", "#1D4A42", "#251F47", "#C2B8FF", "#251F47", "#3A3270", "#232730",
+            },
+            _ => new[]
+            {
+                "#FFFFFF", "#1B1F27", "#667085", "#E6E8EF", "#5B4BDB", "#FFFFFF", "#FAFBFF", "#1B1F27", "#667085", "#FAFBFF", "#ECE9FF", "#4535C7",
+                "#E6F6F2", "#0F766E", "#E6F6F2", "#C3EBE1", "#F0ECFF", "#5B4BDB", "#F0ECFF", "#DCD4FF", "#F1F3F7",
+            },
+        };
+
+        var ui = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        var display = new FontFamily("Segoe UI Variable Display, Segoe UI");
+        var bahnschrift = new FontFamily("Bahnschrift, Segoe UI");
+
+        return new Skin
+        {
+            Style = style,
+            Dark = dark,
+            Bg = B(c[0]), Ink = B(c[1]), Muted = B(c[2]), Line = B(c[3]), Accent = B(c[4]), MarkInk = B(c[5]),
+            HeadBg = B(c[6]), HeadInk = B(c[7]), HeadMuted = B(c[8]), FootBg = B(c[9]), TabOn = B(c[10]), TabOnInk = B(c[11]),
+            Src = B(c[12]), SrcInk = B(c[13]), SrcChip = B(c[14]), SrcLine = B(c[15]),
+            Tgt = B(c[16]), TgtInk = B(c[17]), TgtChip = B(c[18]), TgtLine = B(c[19]), Chip = B(c[20]),
+            Error = B(dark ? "#FF99A4" : "#B42318"),
+            UiFont = ui,
+            HeadFont = style switch
+            {
+                PopupStyle.Dictionary => new FontFamily("Georgia, Cambria, Times New Roman"),
+                PopupStyle.Ticket => bahnschrift,
+                _ => display,
+            },
+            HebrewFont = style switch
+            {
+                PopupStyle.Dictionary => new FontFamily("Frank Ruehl CLM, FrankRuehl, David, Times New Roman"),
+                PopupStyle.Ticket => new FontFamily("Segoe UI"),
+                _ => display,
+            },
+            LabelFont = style == PopupStyle.Ticket ? bahnschrift : ui,
+            HeadWeight = style == PopupStyle.Dictionary ? FontWeights.Normal : FontWeights.SemiBold,
+            UpperLabels = style == PopupStyle.Ticket,
+            ChipRadius = style switch { PopupStyle.Dictionary => 3, PopupStyle.Ticket => 4, _ => 11 },
+            TagRadius = style switch { PopupStyle.Dictionary => 3, PopupStyle.Ticket => 2, _ => 4 },
+            MarkRadius = style switch { PopupStyle.Dictionary => 4, PopupStyle.Ticket => 3, _ => 6 },
+        };
+    }
+
+    private static SolidColorBrush B(string hex)
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
         brush.Freeze();
         return brush;
     }

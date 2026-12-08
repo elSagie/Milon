@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0
+
+### New popup design
+* **Divided frame:** the word and its translation sit side by side in one frame, with language tags (EN / HE).
+  The converter uses the same frame for amount | result, and the middle badge swaps the units.
+  Long sentences are stacked vertically.
+* **Three styles**, chosen in **Settings → Popup style**, each in light and dark:
+  **Bridge** (default), **Dictionary page** and **Ticket**.
+* **Color-coded word chips:** words below the frame take the color of their language's half of the frame.
+* **Header:** a Milon logo mark (מ) replaces the plain title.
+* **Typing:** you type straight into the frame (left half) and press Enter. The separate search box is gone.
+* **Alternative translations:** up to three are listed under the translation and can be clicked.
+
+### Other
+* **Self-test:** renders every style off-screen. `--snapshots <folder>` saves them as PNG screenshots.
+
 ## 1.0.0
 
 First release of **Milon**, a Hebrew ⇄ English on-click translator, thesaurus and converter for Windows.

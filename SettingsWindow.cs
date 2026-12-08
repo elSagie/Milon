@@ -21,6 +21,7 @@ internal sealed class SettingsWindow : Window
     private readonly ComboBox _translateMouse;
     private readonly ComboBox _thesaurusMouse;
     private readonly ComboBox _theme;
+    private readonly ComboBox _popupStyle;
     private readonly ComboBox _fontSize;
     private readonly ComboBox _maxSynonyms;
     private readonly CheckBox _mouseEnabled;
@@ -81,6 +82,15 @@ internal sealed class SettingsWindow : Window
         }
 
         _theme.SelectedItem = ThemeHelper.Normalize(current.Theme);
+
+        // Tag holds the stored value ("Bridge", "Dictionary", "Ticket").
+        _popupStyle = new ComboBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (var style in Enum.GetValues<PopupStyle>())
+        {
+            _popupStyle.Items.Add(new ComboBoxItem { Content = PopupStyles.DisplayName(style), Tag = style.ToString() });
+        }
+
+        SelectPopupStyle(current.PopupStyle);
         _fontSize = NumberCombo(new[] { 12, 13, 14, 15, 16, 18, 20 }, (int)Math.Round(current.PopupFontSize));
         _maxSynonyms = NumberCombo(new[] { 5, 10, 15, 20, 30, 50 }, current.MaxSynonymsPerGroup);
 
@@ -127,6 +137,7 @@ internal sealed class SettingsWindow : Window
         AddFull(_restoreClipboard);
         AddFull(_closeOutside);
         AddFull(_startup);
+        AddRow("Popup style:", _popupStyle);
         AddRow("Theme:", _theme);
         AddFull(Hint("System follows Windows (Settings → Personalization → Colors → app mode)."));
         AddRow("Popup font size:", _fontSize);
@@ -177,6 +188,7 @@ internal sealed class SettingsWindow : Window
         _closeOutside.IsChecked = s.CloseWhenClickingOutside;
         _startup.IsChecked = s.StartWithWindows;
         _theme.SelectedItem = ThemeHelper.Normalize(s.Theme);
+        SelectPopupStyle(s.PopupStyle);
         _autoConvert.IsChecked = s.AutoConvertNumbers;
         SelectHomeCurrency(s.HomeCurrency);
         _fontSize.SelectedItem = (int)Math.Round(s.PopupFontSize);
@@ -223,12 +235,19 @@ internal sealed class SettingsWindow : Window
         result.CloseWhenClickingOutside = _closeOutside.IsChecked == true;
         result.StartWithWindows = _startup.IsChecked == true;
         result.Theme = ThemeHelper.Normalize(_theme.SelectedItem as string);
+        result.PopupStyle = PopupStyles.Parse((_popupStyle.SelectedItem as ComboBoxItem)?.Tag as string).ToString();
         result.AutoConvertNumbers = _autoConvert.IsChecked == true;
         result.HomeCurrency = (_homeCurrency.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
         result.PopupFontSize = _fontSize.SelectedItem is int size ? size : 14;
         result.MaxSynonymsPerGroup = _maxSynonyms.SelectedItem is int max ? max : 15;
         Result = result;
         DialogResult = true;
+    }
+
+    private void SelectPopupStyle(string? value)
+    {
+        var wanted = PopupStyles.Parse(value).ToString();
+        _popupStyle.SelectedItem = _popupStyle.Items.OfType<ComboBoxItem>().First(i => (i.Tag as string) == wanted);
     }
 
     private void SelectHomeCurrency(string? code)

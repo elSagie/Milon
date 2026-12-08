@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -8,50 +9,52 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using static Milon.NativeMethods;
+using Shapes = System.Windows.Shapes;
 
 namespace Milon;
 
-/// <summary>Borderless, topmost result card shown next to the mouse cursor.</summary>
+/// <summary>
+/// Borderless, topmost result card shown next to the mouse cursor.
+/// The looked-up word and its translation (or amount and result) sit in a divided frame
+/// drawn in one of three styles (<see cref="PopupStyle"/>), each in light or dark.
+/// </summary>
 internal sealed class PopupWindow : Window
 {
     private const string IconFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
+    private const double PopupWidth = 520;
 
-    // Translucent gray reads as a hover highlight on both light and dark backgrounds.
+    // Translucent gray reads as a hover highlight on every style, light or dark.
     private static readonly SolidColorBrush HoverBg = MakeBrush(0x38, 0x80, 0x80, 0x80);
-    private static readonly ControlTemplate FlatTemplate = CreateFlatTemplate();
+    private static readonly Dictionary<double, ControlTemplate> FlatTemplates = new();
+    private static readonly ControlTemplate BareTemplate = CreateBareTemplate();
+    // An explicit (empty) style keeps implicit Fluent text-box styling off the large headword boxes.
+    private static readonly Style PlainTextBoxStyle = new(typeof(TextBox));
 
-    // Current palette (replaced by ApplyTheme).
-    private SolidColorBrush Accent = Palette.Light.Accent;
-    private SolidColorBrush Ink = Palette.Light.Ink;
-    private SolidColorBrush Muted = Palette.Light.Muted;
-    private SolidColorBrush ErrorBrush = Palette.Light.Error;
-    private SolidColorBrush Line = Palette.Light.Line;
-    private SolidColorBrush HeaderBg = Palette.Light.HeaderBg;
-    private SolidColorBrush CardBg = Palette.Light.CardBg;
-    private SolidColorBrush ChipBg = Palette.Light.ChipBg;
-    private SolidColorBrush ActiveBg = Palette.Light.ActiveBg;
+    private Skin _skin = Skin.Get(PopupStyle.Bridge, dark: false);
 
-    private readonly List<Button> _chromeButtons = new();
+    private readonly List<Button> _iconButtons = new();
     private readonly Border _header;
+    private readonly Border _brandMark;
+    private readonly TextBlock _brandMarkText;
+    private readonly TextBlock _brandText;
     private readonly Border _footerBorder;
     private readonly Border _shadow;
     private readonly Border _card;
     private readonly DropShadowEffect _shadowEffect;
     private Action? _rerender;
-    private bool _isDark;
 
     private readonly TranslationService _service;
     private readonly Func<AppSettings> _settings;
     private readonly Action _openSettings;
     private readonly TextBox _queryBox;
-    private readonly TextBlock _langLabel;
+    private readonly TextBlock _queryHint;
+    private readonly Grid _queryHost;
     private readonly Button _back;
     private readonly Button _pin;
-    private readonly Button _translateTab;
-    private readonly Button _thesaurusTab;
-    private readonly Button _convertTab;
+    private readonly (Button Button, LookupMode Mode, string Text)[] _tabs;
     private readonly ConverterEngine _engine;
     private readonly Action<UnitCategory, string, string> _converterChanged;
     private readonly StackPanel _body;
@@ -62,6 +65,7 @@ internal sealed class PopupWindow : Window
     private LookupResult? _current;
     private string _currentText = "";
     private LookupMode _mode = LookupMode.Translate;
+    private Lang _sourceLang = Lang.English;
     private POINT _anchor;
     private bool _pinned;
     private bool _userMoved;
@@ -69,11 +73,11 @@ internal sealed class PopupWindow : Window
 
     // Converter state and the controls updated while typing.
     private ConverterState? _conv;
-    private TextBox? _convAmount;
     private TextBlock? _convResult;
     private TextBlock? _convRate;
     private ComboBox? _convTo;
     private WrapPanel? _convOthers;
+    private FrameParts? _convParts;
     private string? _convCopyText;
     private ResourceDictionary? _fluentLight;
     private ResourceDictionary? _fluentDark;
@@ -106,34 +110,55 @@ internal sealed class PopupWindow : Window
         Topmost = true;
         ShowInTaskbar = false;
         SizeToContent = SizeToContent.Height;
-        Width = 520;
+        Width = PopupWidth;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = -10000;
         Top = -10000;
-        FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
-        // Header
+        // Header: [back] [מ Milon] ........ [Translate Thesaurus Convert] [pin copy settings close]
         _back = IconButton("\uE72B", "Back (Alt+Left)", (_, _) => GoBack());
-        _langLabel = new TextBlock
+        _brandMarkText = new TextBlock
         {
-            Foreground = Muted,
-            FontSize = 12,
+            Text = "מ",
+            FontWeight = FontWeights.Bold,
+            FontSize = 13.5,
+            HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 4, 0),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, -1, 0, 0),
         };
-        _translateTab = TextButton("Translate", "Translate (Hebrew ⇄ English)", (_, _) => SwitchMode(LookupMode.Translate));
-        _thesaurusTab = TextButton("Thesaurus", "Synonyms in the same language", (_, _) => SwitchMode(LookupMode.Thesaurus));
-        _convertTab = TextButton("Convert", "Currency and unit converter (like Windows Calculator)", (_, _) => SwitchMode(LookupMode.Convert));
+        _brandMark = new Border
+        {
+            Width = 22,
+            Height = 22,
+            Child = _brandMarkText,
+            Margin = new Thickness(4, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _brandText = new TextBlock
+        {
+            Text = "Milon",
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        _tabs = new[]
+        {
+            (TextButton("Translate (Hebrew ⇄ English)", (_, _) => SwitchMode(LookupMode.Translate)), LookupMode.Translate, "Translate"),
+            (TextButton("Synonyms in the same language", (_, _) => SwitchMode(LookupMode.Thesaurus)), LookupMode.Thesaurus, "Thesaurus"),
+            (TextButton("Currency and unit converter (like Windows Calculator)", (_, _) => SwitchMode(LookupMode.Convert)), LookupMode.Convert, "Convert"),
+        };
         _pin = IconButton("\uE718", "Pin: keep the window open", (_, _) => TogglePin());
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        right.Children.Add(_translateTab);
-        right.Children.Add(_thesaurusTab);
-        right.Children.Add(_convertTab);
+        foreach (var tab in _tabs)
+        {
+            right.Children.Add(tab.Button);
+        }
+
         right.Children.Add(new Border { Width = 8 });
         right.Children.Add(_pin);
         right.Children.Add(IconButton("\uE8C8", "Copy result (Ctrl+C)", (_, _) => CopyTranslation()));
@@ -142,22 +167,23 @@ internal sealed class PopupWindow : Window
 
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         left.Children.Add(_back);
-        left.Children.Add(_langLabel);
+        left.Children.Add(_brandMark);
+        left.Children.Add(_brandText);
 
         var headerPanel = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(right, Dock.Right);
         headerPanel.Children.Add(right);
         headerPanel.Children.Add(left);
 
-        var header = _header = new Border
+        _header = new Border
         {
-            Background = HeaderBg,
-            CornerRadius = new CornerRadius(8, 8, 0, 0),
-            Padding = new Thickness(4, 3, 4, 3),
+            CornerRadius = new CornerRadius(11, 11, 0, 0),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(4, 4, 6, 4),
             Child = headerPanel,
             Cursor = Cursors.SizeAll,
         };
-        header.MouseLeftButtonDown += (_, e) =>
+        _header.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ButtonState != MouseButtonState.Pressed)
             {
@@ -175,33 +201,40 @@ internal sealed class PopupWindow : Window
             }
         };
 
-        // Query box (also used for manual lookups)
+        // The editable source headword: lives in the left half of the frame and is moved into each new frame.
         _queryBox = new TextBox
         {
-            FontSize = 15,
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            BorderBrush = Line,
-            Padding = new Thickness(10, 6, 10, 6),
-            Background = CardBg,
-            Foreground = Ink,
-            CaretBrush = Ink,
+            Style = PlainTextBoxStyle,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            TextWrapping = TextWrapping.Wrap,
+            MinWidth = 60,
+            FocusVisualStyle = null,
             ToolTip = "Type a word or sentence and press Enter",
         };
+        _queryHint = new TextBlock
+        {
+            Text = "Type a word…",
+            IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+        _queryHost = new Grid();
+        _queryHost.Children.Add(_queryHint);
+        _queryHost.Children.Add(_queryBox);
         _queryBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                // Edge punctuation can be meaningful for conversions (5' = feet, 3" = inches).
-                var text = _mode == LookupMode.Convert ? _queryBox.Text.Trim() : TextUtil.Clean(_queryBox.Text);
+                var text = TextUtil.Clean(_queryBox.Text);
                 if (text.Length > 0)
                 {
-                    Navigate(text, _mode);
+                    Navigate(text, _mode == LookupMode.Convert ? LookupMode.Translate : _mode);
                 }
             }
         };
-        _queryBox.TextChanged += (_, _) =>
-            _queryBox.FlowDirection = Flow(LanguageDetector.Detect(_queryBox.Text));
+        _queryBox.TextChanged += (_, _) => StyleQueryBox();
 
         // Body + footer
         _body = new StackPanel { Margin = new Thickness(12, 8, 12, 10) };
@@ -210,46 +243,36 @@ internal sealed class PopupWindow : Window
             Content = _body,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            MaxHeight = 460,
+            MaxHeight = 500,
         };
 
         _footer = new TextBlock
         {
             FontSize = 11.5,
-            Foreground = Muted,
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(12, 5, 12, 7),
+            Margin = new Thickness(14, 6, 14, 8),
         };
-        var footerBorder = _footerBorder = new Border
+        _footerBorder = new Border
         {
-            BorderBrush = Line,
             BorderThickness = new Thickness(0, 1, 0, 0),
+            CornerRadius = new CornerRadius(0, 0, 11, 11),
             Child = _footer,
         };
 
         var dock = new DockPanel();
-        DockPanel.SetDock(header, Dock.Top);
-        DockPanel.SetDock(_queryBox, Dock.Top);
-        DockPanel.SetDock(footerBorder, Dock.Bottom);
-        dock.Children.Add(header);
-        dock.Children.Add(_queryBox);
-        dock.Children.Add(footerBorder);
+        DockPanel.SetDock(_header, Dock.Top);
+        DockPanel.SetDock(_footerBorder, Dock.Bottom);
+        dock.Children.Add(_header);
+        dock.Children.Add(_footerBorder);
         dock.Children.Add(scroll);
 
         // The shadow lives on a separate layer so text keeps crisp ClearType rendering.
-        _shadowEffect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Opacity = 0.28, Color = Colors.Black };
-        _shadow = new Border
-        {
-            Background = CardBg,
-            CornerRadius = new CornerRadius(8),
-            Effect = _shadowEffect,
-        };
+        _shadowEffect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = 0.25, Color = Colors.Black };
+        _shadow = new Border { CornerRadius = new CornerRadius(12), Effect = _shadowEffect };
         _card = new Border
         {
-            Background = CardBg,
-            BorderBrush = Line,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(12),
             Child = dock,
         };
 
@@ -258,54 +281,35 @@ internal sealed class PopupWindow : Window
         root.Children.Add(_card);
         Content = root;
 
-        UpdateChrome();
+        StyleChrome();
     }
 
     public bool IsPinned => _pinned;
 
-    /// <summary>Switches between the light and dark palettes and redraws the current content.</summary>
-    public void ApplyTheme(bool dark)
+    public bool IsDarkTheme => _skin.Dark;
+
+    private SolidColorBrush Accent => _skin.Accent;
+    private SolidColorBrush Ink => _skin.Ink;
+    private SolidColorBrush Muted => _skin.Muted;
+    private SolidColorBrush ErrorBrush => _skin.Error;
+    private SolidColorBrush Line => _skin.Line;
+
+    private double Base => Math.Clamp(_settings().PopupFontSize, 10, 28);
+
+    /// <summary>Switches the popup style and light/dark palette and redraws the current content.</summary>
+    public void ApplyTheme(PopupStyle style, bool dark)
     {
-        _isDark = dark;
-        var p = dark ? Palette.Dark : Palette.Light;
-        Accent = p.Accent;
-        Ink = p.Ink;
-        Muted = p.Muted;
-        ErrorBrush = p.Error;
-        Line = p.Line;
-        HeaderBg = p.HeaderBg;
-        CardBg = p.CardBg;
-        ChipBg = p.ChipBg;
-        ActiveBg = p.ActiveBg;
-
-        _header.Background = HeaderBg;
-        _card.Background = CardBg;
-        _card.BorderBrush = Line;
-        _shadow.Background = CardBg;
-        _shadowEffect.Opacity = dark ? 0.55 : 0.28;
-        _queryBox.Background = CardBg;
-        _queryBox.Foreground = Ink;
-        _queryBox.CaretBrush = Ink;
-        _queryBox.BorderBrush = Line;
-        _footerBorder.BorderBrush = Line;
-        _footer.Foreground = Muted;
-        _langLabel.Foreground = Muted;
-        foreach (var button in _chromeButtons)
+        _skin = Skin.Get(style, dark);
+        StyleChrome();
+        if (_rerender != null)
         {
-            button.Foreground = Ink;
+            _rerender();
         }
-
-        UpdateChrome();
-        _rerender?.Invoke();
-        if (_rerender == null)
+        else
         {
             SetFooter(_current);
         }
     }
-
-    public bool IsDarkTheme => _isDark;
-
-    private double Base => Math.Clamp(_settings().PopupFontSize, 10, 28);
 
     public static string UsageText(AppSettings s)
     {
@@ -321,7 +325,7 @@ internal sealed class PopupWindow : Window
                 ? "Convert: the same shortcuts on a number, price or measurement (e.g. $25, 5 km, 72°F)."
                 : "Convert: open the Convert tab.")
             + Environment.NewLine
-            + "You can also type in the box above and press Enter.";
+            + "You can also type a word in the frame above and press Enter.";
     }
 
     public void ShowLookup(string text, LookupMode mode, POINT anchor)
@@ -345,24 +349,8 @@ internal sealed class PopupWindow : Window
         PrepareShow(anchor);
         _queryBox.Text = "";
         RenderPrompt(message);
-        _queryBox.Focus();
-        Keyboard.Focus(_queryBox);
+        FocusQuery();
         ScheduleReposition();
-    }
-
-    private void RenderPrompt(string? message)
-    {
-        _rerender = () => RenderPrompt(message);
-        _langLabel.Text = "Milon";
-        _body.Children.Clear();
-        if (message != null)
-        {
-            _body.Children.Add(Para(message, Ink));
-        }
-
-        _body.Children.Add(Para(UsageText(_settings()), Muted));
-        SetFooter(null);
-        UpdateChrome();
     }
 
     /// <summary>Global mouse-down from the hook: close when the user clicks elsewhere.</summary>
@@ -528,7 +516,6 @@ internal sealed class PopupWindow : Window
             _mode = mode;
             _current = null;
             _currentText = QuantityParser.NormalizeInput(text);
-            _queryBox.Text = _currentText;
             OpenConverter(_currentText);
             ScheduleReposition();
             return;
@@ -540,7 +527,7 @@ internal sealed class PopupWindow : Window
         _currentText = TextUtil.Clean(text);
         _current = null;
         _queryBox.Text = _currentText;
-        RenderLoading(mode);
+        RenderPending(mode == LookupMode.Translate ? "Translating…" : "Looking up…", null);
         ScheduleReposition();
 
         try
@@ -558,14 +545,14 @@ internal sealed class PopupWindow : Window
         {
             if (_cts == cts)
             {
-                ShowError("The lookup timed out. Check your internet connection and try again.");
+                RenderPending("—", "The lookup timed out. Check your internet connection and try again.");
             }
         }
         catch (TranslationException ex)
         {
             if (_cts == cts)
             {
-                ShowError(ex.Message);
+                RenderPending("—", ex.Message);
             }
         }
         catch (Exception ex)
@@ -573,28 +560,60 @@ internal sealed class PopupWindow : Window
             AppPaths.Log("Lookup failed.", ex);
             if (_cts == cts)
             {
-                ShowError("Unexpected error: " + ex.Message);
+                RenderPending("—", "Unexpected error: " + ex.Message);
             }
         }
 
         ScheduleReposition();
     }
 
-    private void RenderLoading(LookupMode mode)
+    // ---- translate / thesaurus rendering ----
+
+    private void RenderPrompt(string? message)
     {
-        _rerender = () => RenderLoading(mode);
-        _langLabel.Text = "";
+        _rerender = () => RenderPrompt(message);
         _body.Children.Clear();
-        _body.Children.Add(Para(mode == LookupMode.Translate ? "Translating…" : "Looking up synonyms…", Muted));
+        var lang = LanguageDetector.Detect(_queryBox.Text);
+        _sourceLang = lang;
+
+        _body.Children.Add(Frame(
+            SourceSpec(lang, null, null),
+            new SideSpec(Code(lang.Other()), lang.Other().DisplayName(), Pending("Press Enter"), Flow(lang.Other())),
+            stacked: false,
+            ArrowBadge(lang, stacked: false),
+            out _));
+
+        if (message != null)
+        {
+            _body.Children.Add(Para(message, Ink));
+        }
+
+        _body.Children.Add(Para(UsageText(_settings()), Muted));
         SetFooter(null);
         UpdateChrome();
     }
 
-    private void ShowError(string message)
+    /// <summary>Frame with the source word and a placeholder translation (loading or error).</summary>
+    private void RenderPending(string placeholder, string? error)
     {
-        _rerender = () => ShowError(message);
+        _rerender = () => RenderPending(placeholder, error);
         _body.Children.Clear();
-        _body.Children.Add(Para(message, ErrorBrush));
+        var lang = LanguageDetector.Detect(_currentText);
+        _sourceLang = lang;
+        var stacked = IsStacked(_currentText, "");
+
+        _body.Children.Add(Frame(
+            SourceSpec(lang, null, null),
+            new SideSpec(Code(lang.Other()), lang.Other().DisplayName(), Pending(placeholder), Flow(lang.Other())),
+            stacked,
+            ArrowBadge(lang, stacked),
+            out _));
+
+        if (error != null)
+        {
+            _body.Children.Add(Para(error, ErrorBrush));
+        }
+
         SetFooter(null);
         UpdateChrome();
     }
@@ -603,19 +622,33 @@ internal sealed class PopupWindow : Window
     {
         _rerender = () => Render(r);
         _body.Children.Clear();
+        _sourceLang = r.Source;
         _queryBox.Text = r.Query;
-        _langLabel.Text = r.Mode == LookupMode.Translate
-            ? $"{r.Source.DisplayName()}  →  {r.Target.DisplayName()}"
-            : $"Thesaurus · {r.Source.DisplayName()}";
+
+        var translation = string.IsNullOrWhiteSpace(r.Translation) ? "—" : r.Translation;
+        var alts = r.Dictionary
+            .SelectMany(g => g.Terms)
+            .Select(t => t.Word)
+            .Where(w => TextUtil.ComparisonKey(w) != TextUtil.ComparisonKey(translation))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(3)
+            .ToList();
+        var stacked = IsStacked(r.Query, translation);
+
+        // Transliteration belongs to whichever side is Hebrew.
+        var sourceNote = r.Source == Lang.Hebrew ? r.Transliteration : null;
+        var targetNote = r.Source == Lang.English ? r.Transliteration : null;
+
+        _body.Children.Add(Frame(
+            SourceSpec(r.Source, sourceNote, null),
+            new SideSpec(Code(r.Target), r.Target.DisplayName(), TargetHeadword(translation, r.Target), Flow(r.Target),
+                targetNote, alts.Count > 0 ? alts : null),
+            stacked,
+            ArrowBadge(r.Source, stacked),
+            out _));
 
         if (r.Mode == LookupMode.Translate)
         {
-            _body.Children.Add(MainText(r.Translation, r.Target));
-            if (!string.IsNullOrWhiteSpace(r.Transliteration))
-            {
-                _body.Children.Add(Small(r.Transliteration!, italic: true));
-            }
-
             RenderDictionary(r, compact: false);
             RenderSynonyms($"Synonyms · {r.Source.DisplayName()}", r.SourceSynonyms, r.Source, null);
             if (r.TargetSynonymsFor != null)
@@ -632,18 +665,6 @@ internal sealed class PopupWindow : Window
         }
         else
         {
-            _body.Children.Add(MainText(r.Query, r.Source));
-            if (!string.IsNullOrWhiteSpace(r.Translation))
-            {
-                var row = new WrapPanel { Margin = new Thickness(0, 2, 0, 2) };
-                var label = Small($"{r.Target.DisplayName()}:", italic: false);
-                label.VerticalAlignment = VerticalAlignment.Center;
-                label.Margin = new Thickness(0, 0, 6, 0);
-                row.Children.Add(label);
-                row.Children.Add(Chip(r.Translation, r.Target, LookupMode.Thesaurus, "Show synonyms of the translation"));
-                _body.Children.Add(row);
-            }
-
             RenderSynonyms(
                 $"Synonyms · {r.Source.DisplayName()}", r.SourceSynonyms, r.Source,
                 r.IsShortText ? "No synonyms found for this text." : null);
@@ -651,7 +672,7 @@ internal sealed class PopupWindow : Window
             if (r.Antonyms.Count > 0)
             {
                 _body.Children.Add(SectionTitle("Antonyms"));
-                _body.Children.Add(Chips(r.Antonyms, r.Source, null));
+                _body.Children.Add(Chips(r.Antonyms, r.Source, null, neutral: true));
             }
 
             RenderDefinitions(r);
@@ -796,14 +817,486 @@ internal sealed class PopupWindow : Window
         }
     }
 
+    // ---- chrome (header, card, footer) ----
+
+    private void StyleChrome()
+    {
+        FontFamily = _skin.UiFont;
+        _card.Background = _skin.Bg;
+        _card.BorderBrush = Line;
+        _shadow.Background = _skin.Bg;
+        _shadowEffect.Opacity = _skin.Dark ? 0.55 : 0.25;
+
+        _header.Background = _skin.HeadBg;
+        _header.BorderBrush = Line;
+        _brandMark.Background = Accent;
+        _brandMark.CornerRadius = new CornerRadius(_skin.MarkRadius);
+        _brandMarkText.Foreground = _skin.MarkInk;
+        _brandMarkText.FontFamily = _skin.HebrewFont;
+        _brandText.Foreground = _skin.HeadInk;
+        _brandText.FontFamily = _skin.UpperLabels ? _skin.LabelFont : _skin.UiFont;
+        _brandText.Text = LabelText("Milon");
+
+        foreach (var (button, _, text) in _tabs)
+        {
+            button.Content = LabelText(text);
+            button.FontFamily = _skin.UpperLabels ? _skin.LabelFont : _skin.UiFont;
+            button.FontSize = _skin.UpperLabels ? 11 : 12.5;
+        }
+
+        foreach (var button in _iconButtons)
+        {
+            button.Foreground = _skin.HeadMuted;
+        }
+
+        _footerBorder.Background = _skin.FootBg;
+        _footerBorder.BorderBrush = Line;
+        _footer.Foreground = Muted;
+        _footer.FontFamily = _skin.UpperLabels ? _skin.LabelFont : _skin.UiFont;
+
+        StyleQueryBox();
+        UpdateChrome();
+    }
+
     private void UpdateChrome()
     {
         _back.Visibility = _history.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _pin.Background = _pinned ? ActiveBg : Brushes.Transparent;
-        _translateTab.Background = _mode == LookupMode.Translate ? ActiveBg : Brushes.Transparent;
-        _thesaurusTab.Background = _mode == LookupMode.Thesaurus ? ActiveBg : Brushes.Transparent;
-        _convertTab.Background = _mode == LookupMode.Convert ? ActiveBg : Brushes.Transparent;
+        foreach (var (button, mode, _) in _tabs)
+        {
+            var on = mode == _mode;
+            button.Background = on ? _skin.TabOn : Brushes.Transparent;
+            button.Foreground = on ? _skin.TabOnInk : _skin.HeadMuted;
+        }
+
+        _pin.Background = _pinned ? _skin.TabOn : Brushes.Transparent;
+        _pin.Foreground = _pinned ? _skin.TabOnInk : _skin.HeadMuted;
     }
+
+    private void StyleQueryBox()
+    {
+        var text = _queryBox.Text;
+        var lang = LanguageDetector.Detect(text);
+        _queryBox.FlowDirection = Flow(lang);
+        _queryBox.FontFamily = FontFor(lang);
+        _queryBox.FontSize = HeadwordSize(text);
+        _queryBox.FontWeight = _skin.HeadWeight;
+        _queryBox.Foreground = _skin.SrcInk;
+        _queryBox.CaretBrush = _skin.SrcInk;
+        _queryBox.SelectionBrush = Accent;
+
+        _queryHint.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _queryHint.FontFamily = _skin.HeadFont;
+        _queryHint.FontSize = Base + 6;
+        _queryHint.Foreground = Muted;
+    }
+
+    private void FocusQuery() =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (IsVisible && _queryHost.Parent != null)
+            {
+                _queryBox.Focus();
+                Keyboard.Focus(_queryBox);
+                _queryBox.CaretIndex = _queryBox.Text.Length;
+            }
+        }));
+
+    // ---- the divided frame ----
+
+    private sealed record SideSpec(
+        string Code,
+        string Name,
+        UIElement Headword,
+        FlowDirection Flow,
+        string? Note = null,
+        IReadOnlyList<string>? Alts = null,
+        UIElement? Extra = null);
+
+    /// <summary>Language tag and name blocks of a frame, so the converter can update them in place.</summary>
+    private sealed record FrameParts(TextBlock SourceCode, TextBlock SourceName, TextBlock TargetCode, TextBlock TargetName);
+
+    private SideSpec SourceSpec(Lang lang, string? note, IReadOnlyList<string>? alts)
+    {
+        // The query box moves from the previous frame into the new one.
+        switch (_queryHost.Parent)
+        {
+            case Panel panel:
+                panel.Children.Remove(_queryHost);
+                break;
+            case Decorator decorator:
+                decorator.Child = null;
+                break;
+        }
+
+        StyleQueryBox();
+        return new SideSpec(Code(lang), lang.DisplayName(), _queryHost, Flow(lang), note, alts);
+    }
+
+    /// <summary>
+    /// Source | target in one frame, side by side (or stacked for long text), with a badge on the divider.
+    /// Bridge: two colored tiles. Dictionary: double rule with a thin divider. Ticket: stub with a dashed divider and notches.
+    /// </summary>
+    private FrameworkElement Frame(SideSpec source, SideSpec target, bool stacked, FrameworkElement badge, out FrameParts parts)
+    {
+        var style = _skin.Style;
+        var sourceSide = Side(source, isSource: true, out var sourceCode, out var sourceName);
+        var targetSide = Side(target, isSource: false, out var targetCode, out var targetName);
+        parts = new FrameParts(sourceCode, sourceName, targetCode, targetName);
+
+        var gap = style switch { PopupStyle.Bridge => 14.0, PopupStyle.Ticket => 2.0, _ => 1.0 };
+        var grid = new Grid();
+        if (stacked)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(gap) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        }
+        else
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(gap) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+
+        Track(grid, sourceSide, 0, stacked);
+        Track(grid, targetSide, 2, stacked);
+
+        FrameworkElement? divider = style switch
+        {
+            PopupStyle.Dictionary => new Border { Background = Line },
+            PopupStyle.Ticket => DashedRule(vertical: !stacked),
+            _ => null,
+        };
+        if (divider != null)
+        {
+            Track(grid, divider, 1, stacked);
+        }
+
+        FrameworkElement framed = style switch
+        {
+            PopupStyle.Dictionary => new Border
+            {
+                // A "double rule": two thin accent borders with a small gap.
+                BorderBrush = Accent,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(2),
+                Child = new Border
+                {
+                    BorderBrush = Accent,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(2),
+                    Background = _skin.Src,
+                    Child = grid,
+                },
+            },
+            PopupStyle.Ticket => new Border
+            {
+                Background = _skin.Src,
+                BorderBrush = Line,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Child = grid,
+            },
+            _ => grid,
+        };
+
+        var overlay = new Grid { Margin = new Thickness(2, 4, 2, 8) };
+        overlay.Children.Add(framed);
+
+        if (style == PopupStyle.Ticket)
+        {
+            // Half-circle cut-outs at both ends of the perforation.
+            foreach (var first in new[] { true, false })
+            {
+                var notch = new Shapes.Ellipse { Width = 20, Height = 20, Fill = _skin.Bg, IsHitTestVisible = false };
+                if (stacked)
+                {
+                    notch.VerticalAlignment = VerticalAlignment.Center;
+                    notch.HorizontalAlignment = first ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                    notch.Margin = first ? new Thickness(-11, 0, 0, 0) : new Thickness(0, 0, -11, 0);
+                }
+                else
+                {
+                    notch.HorizontalAlignment = HorizontalAlignment.Center;
+                    notch.VerticalAlignment = first ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+                    notch.Margin = first ? new Thickness(0, -11, 0, 0) : new Thickness(0, 0, 0, -11);
+                }
+
+                Panel.SetZIndex(notch, 1);
+                overlay.Children.Add(notch);
+            }
+        }
+
+        badge.HorizontalAlignment = HorizontalAlignment.Center;
+        badge.VerticalAlignment = VerticalAlignment.Center;
+        Panel.SetZIndex(badge, 2);
+        overlay.Children.Add(badge);
+        return overlay;
+    }
+
+    private Border Side(SideSpec spec, bool isSource, out TextBlock codeBlock, out TextBlock nameBlock)
+    {
+        var fill = isSource ? _skin.Src : _skin.Tgt;
+        var ink = isSource ? _skin.SrcInk : _skin.TgtInk;
+
+        codeBlock = new TextBlock
+        {
+            Text = spec.Code,
+            FontSize = 9.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = fill,
+            FontFamily = _skin.LabelFont,
+            FlowDirection = FlowDirection.LeftToRight,
+        };
+        var tag = new Border
+        {
+            Background = ink,
+            CornerRadius = new CornerRadius(_skin.TagRadius),
+            Padding = new Thickness(5, 1, 5, 2),
+            Child = codeBlock,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        nameBlock = new TextBlock
+        {
+            Text = LabelText(spec.Name),
+            FontSize = 11,
+            Foreground = Muted,
+            FontFamily = _skin.UpperLabels ? _skin.LabelFont : _skin.UiFont,
+            Margin = new Thickness(6, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+
+        var langRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        langRow.Children.Add(tag);
+        langRow.Children.Add(nameBlock);
+
+        var panel = new StackPanel { FlowDirection = spec.Flow };
+        panel.Children.Add(langRow);
+        panel.Children.Add(spec.Headword);
+
+        if (!string.IsNullOrWhiteSpace(spec.Note))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = spec.Note,
+                Foreground = Muted,
+                FontSize = Base - 1.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0),
+            });
+        }
+
+        if (spec.Alts is { Count: > 0 })
+        {
+            var alts = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = Base - 1.5,
+                Foreground = Ink,
+                Margin = new Thickness(0, 7, 0, 0),
+            };
+            alts.Inlines.Add(new Run(spec.Flow == FlowDirection.RightToLeft ? "גם: " : "also: ") { Foreground = Muted });
+            for (var i = 0; i < spec.Alts.Count; i++)
+            {
+                if (i > 0)
+                {
+                    alts.Inlines.Add(new Run(" · ") { Foreground = Muted });
+                }
+
+                var word = spec.Alts[i];
+                var link = new Hyperlink(new Run(word))
+                {
+                    Foreground = ink,
+                    TextDecorations = null,
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Click to translate",
+                };
+                link.Click += (_, _) => Navigate(word, LookupMode.Translate);
+                alts.Inlines.Add(link);
+            }
+
+            panel.Children.Add(alts);
+        }
+
+        if (spec.Extra is FrameworkElement extra)
+        {
+            extra.Margin = new Thickness(0, 8, 0, 0);
+            panel.Children.Add(extra);
+        }
+
+        var border = new Border { Padding = new Thickness(14, 11, 14, 12), Child = panel };
+        if (_skin.Style == PopupStyle.Bridge)
+        {
+            border.Background = fill;
+            border.CornerRadius = new CornerRadius(14);
+        }
+
+        return border;
+    }
+
+    /// <summary>Divider badge: arrow (or swap button in the converter); a tilted stamp in the Ticket style.</summary>
+    private FrameworkElement Badge(string text, Action? click, string? tooltip)
+    {
+        FrameworkElement visual = _skin.Style switch
+        {
+            PopupStyle.Ticket => new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Background = Accent,
+                Padding = new Thickness(6, 2, 6, 3),
+                RenderTransform = new RotateTransform(-7),
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                Child = new TextBlock
+                {
+                    Text = text,
+                    FontFamily = _skin.LabelFont,
+                    FontWeight = FontWeights.Bold,
+                    FontSize = 10,
+                    Foreground = _skin.MarkInk,
+                    FlowDirection = FlowDirection.LeftToRight,
+                },
+            },
+            PopupStyle.Dictionary => new Border
+            {
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(14),
+                Background = _skin.Bg,
+                BorderBrush = Accent,
+                BorderThickness = new Thickness(1.5),
+                Child = Glyph(text, Accent, 14),
+            },
+            _ => new Border
+            {
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(17),
+                Background = Accent,
+                BorderBrush = _skin.Bg,
+                BorderThickness = new Thickness(4),
+                Child = Glyph(text, _skin.MarkInk, 15),
+            },
+        };
+
+        if (click == null)
+        {
+            visual.IsHitTestVisible = false;
+            return visual;
+        }
+
+        var button = new Button
+        {
+            Template = BareTemplate,
+            Content = visual,
+            Cursor = Cursors.Hand,
+            Focusable = false,
+            ToolTip = tooltip,
+        };
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private FrameworkElement ArrowBadge(Lang source, bool stacked) =>
+        Badge(_skin.Style == PopupStyle.Ticket ? $"{Code(source)} → {Code(source.Other())}" : stacked ? "↓" : "→", null, null);
+
+    private static TextBlock Glyph(string text, Brush brush, double size) => new()
+    {
+        Text = text,
+        Foreground = brush,
+        FontSize = size,
+        FontWeight = FontWeights.Bold,
+        FontFamily = new FontFamily("Segoe UI Symbol, Segoe UI"),
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(0, -2, 0, 0),
+    };
+
+    private TextBox TargetHeadword(string text, Lang lang) => new()
+    {
+        Style = PlainTextBoxStyle,
+        Text = text,
+        IsReadOnly = true,
+        Background = Brushes.Transparent,
+        BorderThickness = new Thickness(0),
+        Padding = new Thickness(0),
+        TextWrapping = TextWrapping.Wrap,
+        FontFamily = FontFor(lang),
+        FontSize = HeadwordSize(text),
+        FontWeight = _skin.HeadWeight,
+        Foreground = _skin.TgtInk,
+        SelectionBrush = Accent,
+        FlowDirection = Flow(lang),
+        FocusVisualStyle = null,
+    };
+
+    private TextBlock Pending(string text) => new()
+    {
+        Text = text,
+        FontSize = Base + 4,
+        FontStyle = FontStyles.Italic,
+        Foreground = Muted,
+        TextWrapping = TextWrapping.Wrap,
+    };
+
+    private FrameworkElement DashedRule(bool vertical)
+    {
+        var line = new Shapes.Line
+        {
+            Stroke = Line,
+            StrokeThickness = 1.5,
+            StrokeDashArray = new DoubleCollection { 3, 2.5 },
+            Stretch = Stretch.Fill,
+            SnapsToDevicePixels = true,
+        };
+
+        if (vertical)
+        {
+            line.Y2 = 1;
+            line.HorizontalAlignment = HorizontalAlignment.Center;
+        }
+        else
+        {
+            line.X2 = 1;
+            line.VerticalAlignment = VerticalAlignment.Center;
+        }
+
+        return line;
+    }
+
+    private static void Track(Grid grid, UIElement element, int index, bool stacked)
+    {
+        if (stacked)
+        {
+            Grid.SetRow(element, index);
+        }
+        else
+        {
+            Grid.SetColumn(element, index);
+        }
+
+        grid.Children.Add(element);
+    }
+
+    private FontFamily FontFor(Lang lang) => lang == Lang.Hebrew ? _skin.HebrewFont : _skin.HeadFont;
+
+    /// <summary>Big for single words, smaller as the text gets longer.</summary>
+    private double HeadwordSize(string? text)
+    {
+        var length = text?.Length ?? 0;
+        return length <= 14 ? Base + 14 : length <= 30 ? Base + 8 : Base + 3;
+    }
+
+    /// <summary>Long text is easier to read with source above target than in two narrow columns.</summary>
+    private static bool IsStacked(string source, string target) =>
+        Math.Max(source.Length, target.Length) > 26
+        || TextUtil.WordCount(source) > 3
+        || TextUtil.WordCount(target) > 3;
+
+    private static string Code(Lang lang) => lang == Lang.Hebrew ? "HE" : "EN";
+
+    private string LabelText(string text) => _skin.UpperLabels ? text.ToUpper(CultureInfo.CurrentCulture) : text;
 
     // ---- converter (Windows Calculator style) ----
 
@@ -896,6 +1389,8 @@ internal sealed class PopupWindow : Window
         }
     }
 
+    private TextBox? _convAmount;
+
     private void RenderConverter()
     {
         var state = _conv;
@@ -911,10 +1406,10 @@ internal sealed class PopupWindow : Window
         _convRate = null;
         _convTo = null;
         _convOthers = null;
+        _convParts = null;
         _convCopyText = null;
-        _langLabel.Text = $"Convert · {state.Category.DisplayName()}";
 
-        // Native Windows 11 combo boxes and text box, in the current light/dark variant.
+        // Native Windows 11 combo boxes, in the current light/dark variant.
         var host = new StackPanel();
         if (FluentResources() is { } fluent)
         {
@@ -927,7 +1422,7 @@ internal sealed class PopupWindow : Window
         {
             MinWidth = 200,
             HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 0, 0, 8),
+            Margin = new Thickness(2, 0, 0, 6),
             ToolTip = "Conversion type",
         };
         foreach (var category in UnitCatalog.Categories)
@@ -960,30 +1455,40 @@ internal sealed class PopupWindow : Window
         }
 
         EnsureUnits(state, units);
-
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
-        for (var i = 0; i < 3; i++)
-        {
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        }
+        var from = _engine.Find(state.Category, state.FromId) ?? units[0];
+        var to = _engine.Find(state.Category, state.ToId) ?? units[0];
 
         var amount = new TextBox
         {
+            Style = PlainTextBoxStyle,
             Text = state.Amount,
-            FontSize = Base + 4,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            FontFamily = _skin.HeadFont,
+            FontSize = Base + 12,
+            FontWeight = _skin.HeadWeight,
+            Foreground = _skin.SrcInk,
+            CaretBrush = _skin.SrcInk,
+            SelectionBrush = Accent,
             FlowDirection = FlowDirection.LeftToRight,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            ToolTip = "Amount to convert",
+            FocusVisualStyle = null,
+            MinWidth = 40,
+            ToolTip = "Amount to convert. You can also type e.g. “5 km” or “$20” and press Enter.",
         };
         amount.TextChanged += (_, _) =>
         {
             state.Amount = amount.Text;
             UpdateConversion();
         };
-        Place(grid, amount, 0, 0);
+        amount.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && QuantityParser.TryParse(amount.Text) is { UnitId: not null })
+            {
+                e.Handled = true;
+                OpenConverter(amount.Text);
+            }
+        };
 
         var fromBox = UnitCombo(units, state.FromId, "Convert from");
         fromBox.SelectionChanged += (_, _) =>
@@ -994,40 +1499,23 @@ internal sealed class PopupWindow : Window
                 UnitsChanged(state);
             }
         };
-        Place(grid, fromBox, 0, 2);
-
-        var swap = new Button
-        {
-            Content = new TextBlock { Text = "\uE8AB", FontFamily = new FontFamily(IconFont), FontSize = 14 },
-            Template = FlatTemplate,
-            Background = Brushes.Transparent,
-            Foreground = Ink,
-            Padding = new Thickness(8, 4, 8, 4),
-            Margin = new Thickness(0, 4, 0, 4),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            ToolTip = "Swap units",
-            Focusable = false,
-            Cursor = Cursors.Hand,
-        };
-        swap.Click += (_, _) =>
-        {
-            (state.FromId, state.ToId) = (state.ToId, state.FromId);
-            _converterChanged(state.Category, state.FromId, state.ToId);
-            RenderConverter();
-        };
-        Place(grid, swap, 1, 0);
 
         var result = new TextBlock
         {
-            FontSize = Base + 8,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = Ink,
+            FontFamily = _skin.HeadFont,
+            FontSize = Base + 12,
+            FontWeight = _skin.HeadWeight,
+            Foreground = _skin.TgtInk,
             TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center,
             FlowDirection = FlowDirection.LeftToRight,
         };
-        Place(grid, result, 2, 0);
-
+        var rate = new TextBlock
+        {
+            Foreground = Muted,
+            FontSize = Base - 1.5,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
         var toBox = UnitCombo(units, state.ToId, "Convert to");
         toBox.SelectionChanged += (_, _) =>
         {
@@ -1037,23 +1525,29 @@ internal sealed class PopupWindow : Window
                 UnitsChanged(state);
             }
         };
-        Place(grid, toBox, 2, 2);
-        host.Children.Add(grid);
 
-        var rate = new TextBlock
+        var resultStack = new StackPanel();
+        resultStack.Children.Add(result);
+        resultStack.Children.Add(rate);
+
+        var swap = Badge(_skin.Style == PopupStyle.Ticket ? "SWAP ⇄" : "⇄", () =>
         {
-            Foreground = Muted,
-            FontSize = Base - 1.5,
-            Margin = new Thickness(0, 6, 0, 0),
-            TextWrapping = TextWrapping.Wrap,
-            FlowDirection = FlowDirection.LeftToRight,
-        };
-        host.Children.Add(rate);
+            (state.FromId, state.ToId) = (state.ToId, state.FromId);
+            _converterChanged(state.Category, state.FromId, state.ToId);
+            RenderConverter();
+        }, "Swap units");
 
+        host.Children.Add(Frame(
+            new SideSpec(UnitCode(from), from.Name, amount, FlowDirection.LeftToRight, Extra: fromBox),
+            new SideSpec(UnitCode(to), to.Name, resultStack, FlowDirection.LeftToRight, Extra: toBox),
+            stacked: false,
+            swap,
+            out var parts));
+
+        var others = new WrapPanel { FlowDirection = FlowDirection.LeftToRight };
         host.Children.Add(SectionTitle(state.Category == UnitCategory.Currency
             ? "Other currencies"
             : $"All {state.Category.DisplayName().ToLowerInvariant()} units"));
-        var others = new WrapPanel { FlowDirection = FlowDirection.LeftToRight };
         host.Children.Add(others);
 
         _convAmount = amount;
@@ -1061,6 +1555,7 @@ internal sealed class PopupWindow : Window
         _convRate = rate;
         _convTo = toBox;
         _convOthers = others;
+        _convParts = parts;
         UpdateConversion();
         SetFooter(null);
         UpdateChrome();
@@ -1106,27 +1601,31 @@ internal sealed class PopupWindow : Window
             return;
         }
 
+        if (_convParts != null)
+        {
+            _convParts.SourceCode.Text = UnitCode(from);
+            _convParts.SourceName.Text = LabelText(from.Name);
+            _convParts.TargetCode.Text = UnitCode(to);
+            _convParts.TargetName.Text = LabelText(to.Name);
+        }
+
+        var category = state.Category;
+        var unitRate = ConverterEngine.Convert(1, from, to);
+        var rateLine = $"1 {from.ShortLabel} = {ConverterEngine.Format(unitRate, category == UnitCategory.Currency ? UnitCategory.Length : category)} {to.ShortLabel}";
+
+        _convResult.Inlines.Clear();
         if (!QuantityParser.TryParseNumber(state.Amount, out var amount))
         {
-            _convResult.Text = "—";
+            _convResult.Inlines.Add(new Run("—"));
             _convRate.Text = "Type a number to convert.";
             return;
         }
 
-        var category = state.Category;
-        var value = ConverterEngine.Convert(amount, from, to);
-        var formatted = ConverterEngine.Format(value, category);
+        var formatted = ConverterEngine.Format(ConverterEngine.Convert(amount, from, to), category);
         _convCopyText = formatted;
-        _convResult.Text = $"{formatted} {to.ShortLabel}";
-
-        var line = $"{ConverterEngine.Format(amount, category)} {from.Name} = {formatted} {to.Name}";
-        if (category == UnitCategory.Currency)
-        {
-            var unitRate = ConverterEngine.Convert(1, from, to);
-            line += $"{Environment.NewLine}1 {from.Id} = {unitRate.ToString("#,0.####", CultureInfo.InvariantCulture)} {to.Id}";
-        }
-
-        _convRate.Text = line;
+        _convResult.Inlines.Add(new Run(formatted));
+        _convResult.Inlines.Add(new Run(" " + to.ShortLabel) { FontSize = Base + 2, Foreground = Muted });
+        _convRate.Text = rateLine;
 
         IEnumerable<UnitDef> others = category == UnitCategory.Currency
             ? CurrencyCatalog.Popular.Select(code => _engine.Find(category, code)).OfType<UnitDef>()
@@ -1144,6 +1643,11 @@ internal sealed class PopupWindow : Window
             }));
         }
     }
+
+    private static string UnitCode(UnitDef unit) =>
+        unit.Category == UnitCategory.Currency || unit.Symbol.Length == 0
+            ? unit.Id.Replace('_', ' ').ToUpperInvariant()
+            : unit.Symbol;
 
     private void FocusAmount() =>
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
@@ -1223,24 +1727,13 @@ internal sealed class PopupWindow : Window
         SelectedItem = units.FirstOrDefault(u => u.Id == selectedId),
         MaxDropDownHeight = 340,
         IsTextSearchEnabled = true,
-        VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
         ToolTip = tooltip,
     };
 
     private Button ConvChip(string text, string tooltip, Action click)
     {
-        var button = new Button
-        {
-            Content = new TextBlock { Text = text, FontSize = Base - 0.5 },
-            Template = FlatTemplate,
-            Background = ChipBg,
-            Foreground = Ink,
-            Padding = new Thickness(8, 2, 8, 3),
-            Margin = new Thickness(0, 2, 4, 2),
-            Cursor = Cursors.Hand,
-            Focusable = false,
-            ToolTip = $"{tooltip} – click to convert to this",
-        };
+        var button = ChipButton(text, FlowDirection.LeftToRight, ChipRole.Neutral, $"{tooltip} – click to convert to this");
         button.Click += (_, _) => click();
         return button;
     }
@@ -1252,13 +1745,6 @@ internal sealed class PopupWindow : Window
         return link;
     }
 
-    private static void Place(Grid grid, UIElement element, int row, int column)
-    {
-        Grid.SetRow(element, row);
-        Grid.SetColumn(element, column);
-        grid.Children.Add(element);
-    }
-
     private ResourceDictionary? FluentResources()
     {
         if (_fluentFailed)
@@ -1268,7 +1754,7 @@ internal sealed class PopupWindow : Window
 
         try
         {
-            if (_isDark)
+            if (_skin.Dark)
             {
                 return _fluentDark ??= LoadFluent("Dark");
             }
@@ -1326,31 +1812,137 @@ internal sealed class PopupWindow : Window
         SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
+    // ---- self-test ----
+
+    /// <summary>
+    /// Renders every style in light and dark off-screen (prompt, translate, thesaurus, convert),
+    /// optionally saving PNG snapshots. Returns one line per render: "style/theme/view: WxH".
+    /// </summary>
+    internal IReadOnlyList<string> RenderSnapshots(
+        LookupResult translate, LookupResult longTranslate, LookupResult thesaurus, string? snapshotFolder)
+    {
+        var lines = new List<string>();
+        foreach (var style in Enum.GetValues<PopupStyle>())
+        {
+            foreach (var dark in new[] { false, true })
+            {
+                ApplyTheme(style, dark);
+                var name = $"{style}-{(dark ? "dark" : "light")}";
+
+                _mode = LookupMode.Translate;
+                _queryBox.Text = "";
+                RenderPrompt(null);
+                lines.Add(Snapshot(name, "prompt", snapshotFolder));
+
+                _mode = LookupMode.Translate;
+                _current = translate;
+                Render(translate);
+                lines.Add(Snapshot(name, "translate", snapshotFolder));
+
+                _current = longTranslate;
+                Render(longTranslate);
+                lines.Add(Snapshot(name, "translate-long", snapshotFolder));
+
+                _mode = LookupMode.Thesaurus;
+                _current = thesaurus;
+                Render(thesaurus);
+                lines.Add(Snapshot(name, "thesaurus", snapshotFolder));
+
+                _mode = LookupMode.Convert;
+                _current = null;
+                _conv = null;
+                OpenConverter("$1,200");
+                lines.Add(Snapshot(name, "convert", snapshotFolder));
+            }
+        }
+
+        return lines;
+    }
+
+    private string Snapshot(string name, string view, string? folder)
+    {
+        // Off-screen there is no layout pass, so force a full measure like the shown window would get.
+        var root = (FrameworkElement)Content;
+        InvalidateTree(root);
+        root.Measure(new Size(PopupWidth, double.PositiveInfinity));
+        root.Arrange(new Rect(0, 0, PopupWidth, root.DesiredSize.Height));
+        root.UpdateLayout();
+        // Include the outer margin that holds the drop shadow.
+        var size = new Size(
+            root.ActualWidth + root.Margin.Left + root.Margin.Right,
+            root.ActualHeight + root.Margin.Top + root.Margin.Bottom);
+
+        if (folder != null)
+        {
+            var dpi = 120.0;
+            var bitmap = new RenderTargetBitmap(
+                (int)Math.Ceiling(size.Width * dpi / 96), (int)Math.Ceiling(size.Height * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            Directory.CreateDirectory(folder);
+            using var stream = File.Create(System.IO.Path.Combine(folder, $"{name}-{view}.png"));
+            encoder.Save(stream);
+        }
+
+        return $"{name}/{view}: {size.Width:0}x{size.Height:0}";
+    }
+
+    private static void InvalidateTree(DependencyObject element)
+    {
+        if (element is UIElement ui)
+        {
+            ui.InvalidateMeasure();
+        }
+
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+        {
+            InvalidateTree(VisualTreeHelper.GetChild(element, i));
+        }
+    }
+
     // ---- element factories ----
 
-    private TextBox MainText(string text, Lang lang) => new()
+    private FrameworkElement SectionTitle(string text)
     {
-        Text = text,
-        IsReadOnly = true,
-        BorderThickness = new Thickness(0),
-        Background = Brushes.Transparent,
-        TextWrapping = TextWrapping.Wrap,
-        FontSize = Base + 6,
-        FontWeight = FontWeights.SemiBold,
-        Foreground = Ink,
-        FlowDirection = Flow(lang),
-        Padding = new Thickness(0),
-        Margin = new Thickness(0, 0, 0, 2),
-    };
+        var upper = _skin.Style != PopupStyle.Dictionary;
+        var title = new TextBlock
+        {
+            Text = upper ? text.ToUpper(CultureInfo.CurrentCulture) : text,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+        };
 
-    private TextBlock SectionTitle(string text) => new()
-    {
-        Text = text,
-        FontWeight = FontWeights.SemiBold,
-        Foreground = Accent,
-        FontSize = Base - 1,
-        Margin = new Thickness(0, 10, 0, 2),
-    };
+        switch (_skin.Style)
+        {
+            case PopupStyle.Dictionary:
+                title.FontFamily = _skin.HeadFont;
+                title.FontSize = Base - 0.5;
+                title.Foreground = Accent;
+                break;
+            case PopupStyle.Ticket:
+                title.FontFamily = _skin.LabelFont;
+                title.FontSize = Base - 3.5;
+                title.FontWeight = FontWeights.SemiBold;
+                title.Foreground = Ink;
+                break;
+            default:
+                title.FontSize = Base - 3.5;
+                title.FontWeight = FontWeights.SemiBold;
+                title.Foreground = Muted;
+                break;
+        }
+
+        FrameworkElement rule = _skin.Style == PopupStyle.Ticket
+            ? DashedRule(vertical: false)
+            : new Border { Height = 1, Background = Line, VerticalAlignment = VerticalAlignment.Center };
+
+        var dock = new DockPanel { Margin = new Thickness(0, 12, 0, 4), LastChildFill = true };
+        DockPanel.SetDock(title, Dock.Left);
+        dock.Children.Add(title);
+        dock.Children.Add(rule);
+        return dock;
+    }
 
     private TextBlock PosLabel(string pos) => new()
     {
@@ -1358,7 +1950,7 @@ internal sealed class PopupWindow : Window
         FontStyle = FontStyles.Italic,
         Foreground = Muted,
         FontSize = Base - 1.5,
-        Margin = new Thickness(0, 3, 0, 0),
+        Margin = new Thickness(0, 4, 0, 2),
     };
 
     private TextBlock Small(string text, bool italic) => new()
@@ -1377,37 +1969,61 @@ internal sealed class PopupWindow : Window
         Foreground = brush,
         FontSize = Base - 0.5,
         TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(0, 2, 0, 4),
+        Margin = new Thickness(2, 4, 2, 4),
     };
 
-    private WrapPanel Chips(IEnumerable<string> words, Lang lang, LookupMode? mode)
+    private enum ChipRole
+    {
+        Neutral,
+        Source,
+        Target,
+    }
+
+    private WrapPanel Chips(IEnumerable<string> words, Lang lang, LookupMode? mode, bool neutral = false)
     {
         var panel = new WrapPanel { FlowDirection = Flow(lang) };
         foreach (var word in words)
         {
-            panel.Children.Add(Chip(word, lang, mode, null));
+            panel.Children.Add(Chip(word, lang, mode, null, neutral));
         }
 
         return panel;
     }
 
-    private Button Chip(string word, Lang lang, LookupMode? mode, string? tooltip)
+    /// <summary>A clickable word, colored like the half of the frame its language belongs to.</summary>
+    private Button Chip(string word, Lang lang, LookupMode? mode, string? tooltip, bool neutral = false)
     {
         var target = mode ?? _mode;
-        var button = new Button
-        {
-            Content = new TextBlock { Text = word, FlowDirection = Flow(lang), FontSize = Base - 0.5 },
-            Template = FlatTemplate,
-            Background = ChipBg,
-            Foreground = Ink,
-            Padding = new Thickness(8, 2, 8, 3),
-            Margin = new Thickness(0, 2, 4, 2),
-            Cursor = Cursors.Hand,
-            Focusable = false,
-            ToolTip = tooltip ?? (target == LookupMode.Translate ? "Click to translate" : "Click for synonyms"),
-        };
+        var role = neutral ? ChipRole.Neutral : lang == _sourceLang ? ChipRole.Source : ChipRole.Target;
+        var button = ChipButton(word, Flow(lang), role,
+            tooltip ?? (target == LookupMode.Translate ? "Click to translate" : "Click for synonyms"));
         button.Click += (_, _) => Navigate(word, target);
         return button;
+    }
+
+    private Button ChipButton(string text, FlowDirection flow, ChipRole role, string tooltip)
+    {
+        var (background, foreground, border) = role switch
+        {
+            ChipRole.Source => (_skin.SrcChip, _skin.SrcInk, _skin.SrcLine),
+            ChipRole.Target => (_skin.TgtChip, _skin.TgtInk, _skin.TgtLine),
+            _ => (_skin.Chip, _skin.Ink, _skin.Chip),
+        };
+
+        return new Button
+        {
+            Content = new TextBlock { Text = text, FlowDirection = flow, FontSize = Base - 0.5 },
+            Template = FlatTemplate(_skin.ChipRadius),
+            Background = background,
+            Foreground = foreground,
+            BorderBrush = border,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(9, 2, 9, 3),
+            Margin = new Thickness(0, 2, 5, 2),
+            Cursor = Cursors.Hand,
+            Focusable = false,
+            ToolTip = tooltip,
+        };
     }
 
     private static string? BackTooltip(DictionaryTerm term) =>
@@ -1415,7 +2031,7 @@ internal sealed class PopupWindow : Window
 
     private Hyperlink Link(string text, string url)
     {
-        var link = new Hyperlink(new Run(text)) { Foreground = Accent, Cursor = Cursors.Hand };
+        var link = new Hyperlink(new Run(text)) { Foreground = Accent, Cursor = Cursors.Hand, TextDecorations = null };
         link.Click += (_, _) => OpenUrl(url);
         return link;
     }
@@ -1439,37 +2055,32 @@ internal sealed class PopupWindow : Window
         var button = new Button
         {
             Content = new TextBlock { Text = glyph, FontFamily = new FontFamily(IconFont), FontSize = 12 },
-            Template = FlatTemplate,
+            Template = FlatTemplate(6),
             Background = Brushes.Transparent,
-            Foreground = Ink,
-            Padding = new Thickness(7, 5, 7, 5),
+            Padding = new Thickness(7, 6, 7, 6),
             Margin = new Thickness(1, 0, 1, 0),
             ToolTip = tooltip,
             Focusable = false,
             Cursor = Cursors.Hand,
         };
         button.Click += click;
-        _chromeButtons.Add(button);
+        _iconButtons.Add(button);
         return button;
     }
 
-    private Button TextButton(string text, string tooltip, RoutedEventHandler click)
+    private static Button TextButton(string tooltip, RoutedEventHandler click)
     {
         var button = new Button
         {
-            Content = text,
-            Template = FlatTemplate,
+            Template = FlatTemplate(6),
             Background = Brushes.Transparent,
-            Foreground = Ink,
-            FontSize = 12,
-            Padding = new Thickness(8, 3, 8, 4),
+            Padding = new Thickness(9, 4, 9, 5),
             Margin = new Thickness(1, 0, 1, 0),
             ToolTip = tooltip,
             Focusable = false,
             Cursor = Cursors.Hand,
         };
         button.Click += click;
-        _chromeButtons.Add(button);
         return button;
     }
 
@@ -1480,28 +2091,49 @@ internal sealed class PopupWindow : Window
         return brush;
     }
 
-    private static ControlTemplate CreateFlatTemplate()
+    /// <summary>Flat button with rounded corners, a hover highlight and the button's own background/border.</summary>
+    private static ControlTemplate FlatTemplate(double radius)
     {
-        var border = new FrameworkElementFactory(typeof(Border), "bd");
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
-        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        lock (FlatTemplates)
+        {
+            if (FlatTemplates.TryGetValue(radius, out var cached))
+            {
+                return cached;
+            }
 
+            var border = new FrameworkElementFactory(typeof(Border), "bd");
+            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
+            border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+            border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+            border.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
+            border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+
+            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+            presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            border.AppendChild(presenter);
+
+            var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+
+            var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, HoverBg, "bd"));
+            template.Triggers.Add(hover);
+
+            var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+            disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.4));
+            template.Triggers.Add(disabled);
+
+            template.Seal();
+            FlatTemplates[radius] = template;
+            return template;
+        }
+    }
+
+    /// <summary>Button that draws only its content (used for the swap badge).</summary>
+    private static ControlTemplate CreateBareTemplate()
+    {
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-        presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        border.AppendChild(presenter);
-
-        var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
-
-        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BackgroundProperty, HoverBg, "bd"));
-        template.Triggers.Add(hover);
-
-        var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
-        disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.4));
-        template.Triggers.Add(disabled);
-
+        var template = new ControlTemplate(typeof(Button)) { VisualTree = presenter };
         template.Seal();
         return template;
     }

@@ -15,7 +15,9 @@ internal static class Program
 
         if (Has("--selftest"))
         {
-            return SelfTest.Run(offline: Has("--offline"));
+            var snapshotIndex = Array.FindIndex(args, a => a.Equals("--snapshots", StringComparison.OrdinalIgnoreCase));
+            var snapshots = snapshotIndex >= 0 && snapshotIndex + 1 < args.Length ? args[snapshotIndex + 1] : null;
+            return SelfTest.Run(offline: Has("--offline"), snapshots);
         }
 
         // Used by the MSI: close the running app before files are replaced or removed.

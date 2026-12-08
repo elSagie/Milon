@@ -1,7 +1,13 @@
 # Milon
 
+**English** · [עברית](<מילון - קרא-אותי.md>)
+
 **Milon** (מילון, "dictionary") is a small Windows tray utility, in the spirit of Babylon. It translates **Hebrew ⇄ English** on click,
 shows a **thesaurus** for both languages and **converts** prices and measurements like Windows Calculator.
+
+Current version: **1.1.0** (see [CHANGELOG](CHANGELOG.md)).
+
+<img src="design/snapshots/Bridge-light-translate.png" alt="Milon popup: 'happy' translated to Hebrew, Bridge style" width="440">
 
 ## Install
 
@@ -20,7 +26,7 @@ Download the latest **Milon-x.y.z-x64.msi** from the [Releases](../../releases) 
 | Translate the word under the mouse | **Ctrl+Right-click** |
 | Thesaurus for the word under the mouse | **Ctrl+Shift+Right-click** |
 | Convert a number, price or measurement | The same shortcuts on e.g. `$25`, `100 ₪`, `5 km`, `72°F` |
-| Manual lookup | Left-click the tray icon, type, press Enter |
+| Manual lookup | Left-click the tray icon, type the word into the frame, press Enter |
 | Converter | Tray icon → **Converter…**, or the **Convert** tab in the popup |
 
 All four shortcuts can be changed (or disabled) in **Settings** (tray icon → Settings…, or the gear in the popup).
@@ -49,13 +55,38 @@ Currency, Volume, Length, Weight and Mass, Temperature, Energy, Area, Speed, Tim
 * **Settings → Converter:** sets the home currency (default: the currency of your Windows region) and can turn off
   automatic number detection.
 
+## Popup styles
+
+The popup shows the looked-up word and its translation side by side in one divided frame.
+In the converter the frame holds the amount and the result, and the badge in the middle swaps the units.
+Long sentences are stacked: source on top, translation below. Words in the lists below the frame are colored
+like the half of the frame whose language they belong to.
+
+**Settings → Popup style** offers three looks, each in light and dark:
+
+| Style | Look |
+|---|---|
+| **Bridge** (default) | Two colored tiles, teal for the source and violet for the target, joined by an arrow badge |
+| **Dictionary page** | Paper tones, serif headwords, a double-line frame with a thin divider |
+| **Ticket** | A ticket stub with a dashed perforation, notches, a tilted `EN → HE` stamp and a black header |
+
+| Bridge | Dictionary page | Ticket |
+|---|---|---|
+| <img src="design/snapshots/Bridge-light-translate.png" width="260"> | <img src="design/snapshots/Dictionary-light-translate.png" width="260"> | <img src="design/snapshots/Ticket-light-translate.png" width="260"> |
+| <img src="design/snapshots/Bridge-dark-convert.png" width="260"> | <img src="design/snapshots/Dictionary-dark-convert.png" width="260"> | <img src="design/snapshots/Ticket-dark-convert.png" width="260"> |
+
+* **More screenshots:** every style, view and theme is in [`design/snapshots`](design/snapshots).
+  Open `design\snapshots.html` locally for a switchable gallery.
+* **Regenerating them:** run `Milon.exe --selftest --offline --snapshots design\snapshots`.
+* **Original mockup:** `design\popup-mockup.html`.
+
 ## Dark mode
 
 **Settings → Theme** offers **System** (default), **Light** or **Dark**.
 With **System**, the app follows Windows (*Settings → Personalization → Colors → Choose your default app mode*)
 and switches live when you change it.
 
-* **Popup:** has its own light and dark palettes.
+* **Popup:** each popup style has its own light and dark palette.
 * **Settings window:** uses WPF's native Windows 11 (Fluent) theme with a dark title bar.
 * **Tray menu:** uses the WinForms system color mode.
 
@@ -91,8 +122,9 @@ dotnet build -c Release
   The MSI is built with [WiX Toolset](https://wixtoolset.org) v5, which `dotnet build` downloads automatically.
   The installer sources are in `installer\`, and the app icon is `assets\Milon.ico`.
 * **CI:** GitHub Actions builds the MSI on every push to `main` (see `.github/workflows/ci.yml`).
-* **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md`, build, then run
+* **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md` and both READMEs, build, then run
   `gh release create vX.Y.Z dist\Milon-X.Y.Z-x64.msi`. Newer MSIs upgrade older installs in place.
+* **Self-test:** also renders every popup style off-screen. `--snapshots <folder>` saves them as PNGs.
 
 ### Files
 
