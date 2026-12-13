@@ -31,6 +31,11 @@ internal sealed class SettingsWindow : Window
     private readonly CheckBox _startup;
     private readonly CheckBox _autoConvert;
     private readonly ComboBox _homeCurrency;
+    private readonly ComboBox _provider;
+    private readonly PasswordBox _azureKey;
+    private readonly TextBox _azureRegion;
+    private readonly Button _testAzure;
+    private readonly TextBox _myMemoryEmail;
 
     public SettingsWindow(AppSettings current, string settingsPath, ImageSource? icon)
     {
@@ -94,6 +99,17 @@ internal sealed class SettingsWindow : Window
         _fontSize = NumberCombo(new[] { 12, 13, 14, 15, 16, 18, 20 }, (int)Math.Round(current.PopupFontSize));
         _maxSynonyms = NumberCombo(new[] { 5, 10, 15, 20, 30, 50 }, current.MaxSynonymsPerGroup);
 
+        // Tag holds the stored value ("Google" or "Azure").
+        _provider = new ComboBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
+        _provider.Items.Add(new ComboBoxItem { Content = "Google Translate (free, no key)", Tag = TranslationProviders.Google });
+        _provider.Items.Add(new ComboBoxItem { Content = "Azure Translator (your key)", Tag = TranslationProviders.Azure });
+        SelectProvider(current.TranslationProvider);
+        _azureKey = new PasswordBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, Password = current.AzureTranslatorKey };
+        _azureRegion = new TextBox { Width = 140, Text = current.AzureTranslatorRegion, ToolTip = "The resource's location, e.g. westeurope. Leave empty for a Global resource." };
+        _testAzure = new Button { Content = "Test key", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
+        _testAzure.Click += async (_, _) => await TestAzureAsync();
+        _myMemoryEmail = new TextBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, Text = current.MyMemoryEmail };
+
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -148,6 +164,20 @@ internal sealed class SettingsWindow : Window
         AddRow("Home currency:", _homeCurrency);
         AddFull(Hint("Prices are converted to the home currency (and from it to US dollars). Rates update daily; use “Update rates” in the converter to refresh now."));
 
+        AddFull(Heading("Translation sources"));
+        AddRow("Main source:", _provider);
+        AddRow("Azure key:", _azureKey);
+        var regionRow = new StackPanel { Orientation = Orientation.Horizontal };
+        regionRow.Children.Add(_azureRegion);
+        regionRow.Children.Add(_testAzure);
+        AddRow("Azure region:", regionRow);
+        AddFull(Hint("Optional. A free Azure Translator resource (F0 tier: 2 million characters a month) gives Milon a quota of its own. "
+            + "In the Azure portal create a “Translator” resource, then copy a key and the location from “Keys and Endpoint”. "
+            + "The key is stored encrypted for your Windows user."));
+        AddRow("MyMemory e-mail:", _myMemoryEmail);
+        AddFull(Hint("When Google Translate limits requests, Milon switches automatically to Azure (if a key is set), then to Wiktionary and MyMemory. "
+            + "An e-mail address (optional) raises MyMemory's free limit from 5,000 to 50,000 characters a day."));
+
         AddFull(Hint($"Settings file: {settingsPath}"));
 
         var save = new Button { Content = "Save", IsDefault = true, MinWidth = 84, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
@@ -193,6 +223,8 @@ internal sealed class SettingsWindow : Window
         SelectHomeCurrency(s.HomeCurrency);
         _fontSize.SelectedItem = (int)Math.Round(s.PopupFontSize);
         _maxSynonyms.SelectedItem = s.MaxSynonymsPerGroup;
+        // The Azure key, region and e-mail are credentials, not preferences, so "Restore defaults" keeps them.
+        SelectProvider(s.TranslationProvider);
     }
 
     private void OnSave()
@@ -218,6 +250,19 @@ internal sealed class SettingsWindow : Window
             error = "Translate and Thesaurus cannot use the same mouse shortcut.";
         }
 
+        var provider = TranslationProviders.Normalize((_provider.SelectedItem as ComboBoxItem)?.Tag as string);
+        var azureKey = _azureKey.Password.Trim();
+        var email = _myMemoryEmail.Text.Trim();
+        if (error == null && provider == TranslationProviders.Azure && azureKey.Length == 0)
+        {
+            error = "Enter an Azure Translator key to use Azure as the main source, or choose Google Translate.";
+        }
+
+        if (error == null && email.Length > 0 && (!email.Contains('@') || email.Contains(' ')))
+        {
+            error = $"\"{email}\" is not a valid e-mail address.";
+        }
+
         if (error != null)
         {
             MessageBox.Show(this, error, "Milon", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -240,8 +285,44 @@ internal sealed class SettingsWindow : Window
         result.HomeCurrency = (_homeCurrency.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
         result.PopupFontSize = _fontSize.SelectedItem is int size ? size : 14;
         result.MaxSynonymsPerGroup = _maxSynonyms.SelectedItem is int max ? max : 15;
+        result.TranslationProvider = provider;
+        result.AzureTranslatorKey = azureKey;
+        result.AzureTranslatorRegion = _azureRegion.Text.Trim();
+        result.MyMemoryEmail = email;
         Result = result;
         DialogResult = true;
+    }
+
+    private void SelectProvider(string? value)
+    {
+        var wanted = TranslationProviders.Normalize(value);
+        _provider.SelectedItem = _provider.Items.OfType<ComboBoxItem>().First(i => (i.Tag as string) == wanted);
+    }
+
+    private async Task TestAzureAsync()
+    {
+        var key = _azureKey.Password.Trim();
+        if (key.Length == 0)
+        {
+            MessageBox.Show(this, "Enter the Azure Translator key first.", "Milon", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var label = _testAzure.Content;
+        _testAzure.IsEnabled = false;
+        _testAzure.Content = "Testing…";
+        try
+        {
+            using var http = HttpFactory.Create();
+            var error = await new AzureTranslatorClient(http).TestAsync(key, _azureRegion.Text.Trim(), CancellationToken.None);
+            MessageBox.Show(this, error ?? "The Azure Translator key works.", "Milon", MessageBoxButton.OK,
+                error == null ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _testAzure.Content = label;
+            _testAzure.IsEnabled = true;
+        }
     }
 
     private void SelectPopupStyle(string? value)

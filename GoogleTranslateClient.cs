@@ -26,15 +26,16 @@ public sealed class GoogleTranslateClient
         $"{Endpoint}?client=gtx&dj=1&ie=UTF-8&oe=UTF-8&hl=en&dt=t&dt=bd&dt=ss&dt=md&dt=rm"
         + $"&sl={source.GoogleCode()}&tl={target.GoogleCode()}&q={Uri.EscapeDataString(text)}";
 
-    public async Task<GoogleLookup> LookupAsync(string text, Lang source, Lang target, CancellationToken ct)
+    public async Task<ProviderLookup> LookupAsync(string text, Lang source, Lang target, CancellationToken ct)
     {
         string json;
         try
         {
             using var response = await _http.GetAsync(BuildUrl(text, source, target), ct).ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            // 429 = too many requests; Google's "unusual traffic" page can also come back as 503.
+            if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
             {
-                throw new TranslationException("Google Translate is temporarily limiting requests. Please wait a minute and try again.");
+                throw new RateLimitedException("Google Translate is temporarily limiting requests. Please wait a minute and try again.");
             }
 
             if (!response.IsSuccessStatusCode)
@@ -67,7 +68,7 @@ public sealed class GoogleTranslateClient
         }
     }
 
-    public static GoogleLookup Parse(string json)
+    public static ProviderLookup Parse(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -152,8 +153,9 @@ public sealed class GoogleTranslateClient
             }
         }
 
-        return new GoogleLookup
+        return new ProviderLookup
         {
+            Providers = new[] { SourceNames.Google },
             Translation = translation.ToString().Trim(),
             Transliteration = translit,
             SourceTransliteration = sourceTranslit,

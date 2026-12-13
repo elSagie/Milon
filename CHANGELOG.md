@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3
+
+Fewer "Google Translate is temporarily limiting requests" errors:
+
+* **Backup sources:** when Google refuses, Milon automatically uses the next source, in this order:
+  * **Azure Translator** (optional: your own free key in Settings → Translation sources; it can also be the main source).
+  * **Wiktionary** via freedictionaryapi.com: English meanings of Hebrew words; English definitions, synonyms and
+    Hebrew translations. Inflected and prefixed Hebrew words are looked up by their base form.
+  * **MyMemory:** sentences, plus English words Wiktionary can't translate. An optional e-mail in Settings raises its
+    daily limit.
+* **Source shown:** the popup says when backup sources were used and names them in the footer (with a link to the Wiktionary page).
+* **Lookup cache:** lookups are saved in `%APPDATA%\Milon\cache.json`, so repeated words need no request.
+* **Cool-down:** Google is skipped for a few minutes after it refuses, instead of being asked again.
+* **Thesaurus requests:** Thesaurus mode makes at most 3 requests per Hebrew word, one at a time (was up to 5 at once).
+* **Security:** the Azure key is stored encrypted for your Windows user (DPAPI).
+* **Version names:** versions are now named *Major.Minor* (`1.3`, installer `Milon-1.3-x64.msi`). Hotfixes add a third number.
+
 ## 1.2.0
 
 * **Fixed:** some Hebrew words with niqqud showed a box inside the word (e.g. אוֹרִיגִינָלִי, רִאשׁוֹנִי).

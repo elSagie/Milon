@@ -5,13 +5,13 @@
 **Milon** (מילון, "dictionary") is a small Windows tray utility, in the spirit of Babylon. It translates **Hebrew ⇄ English** on click,
 shows a **thesaurus** for both languages and **converts** prices and measurements like Windows Calculator.
 
-Current version: **1.2.0** (see [CHANGELOG](CHANGELOG.md)).
+Current version: **1.3** (see [CHANGELOG](CHANGELOG.md)).
 
 <img src="design/snapshots/Bridge-light-translate.png" alt="Milon popup: 'happy' translated to Hebrew, Bridge style" width="440">
 
 ## Install
 
-Download the latest **Milon-x.y.z-x64.msi** from the [Releases](../../releases) page and run it.
+Download the latest **Milon-x.y-x64.msi** from the [Releases](../../releases) page and run it.
 
 * **No admin or .NET needed:** it installs for the current user into `%LocalAppData%\Programs\Milon`, with a Start menu shortcut.
 * **SmartScreen:** the installer isn't code-signed yet. If Windows SmartScreen warns, choose **More info → Run anyway**.
@@ -36,7 +36,8 @@ All four shortcuts can be changed (or disabled) in **Settings** (tray icon → S
   synonyms in the source language and synonyms of the translation in the target language.
 * **Thesaurus mode** shows synonyms in the same language, plus antonyms and definitions for English.
 * Click any word in the popup to look it up. Use **←** (or Alt+Left) to go back and the pin to keep the popup open.
-* Footer links open the text in Morfix, Google Translate or Thesaurus.com.
+* Footer links open the text in Morfix, Google Translate or Thesaurus.com. When the result comes from a backup source,
+  the footer also shows it (e.g. *via Wiktionary · MyMemory*).
 
 ## Converter
 
@@ -100,13 +101,42 @@ and switches live when you change it.
 ## Data sources
 
 * Translation, dictionary, English synonyms and definitions come from the Google Translate web endpoint (free, no key).
-  It is unofficial and may rate-limit heavy use.
 * Extra English synonyms and antonyms come from [Datamuse](https://www.datamuse.com/api/) (free, no key).
 * Hebrew synonyms are derived from Hebrew words that share English meanings with the looked-up word
-  (Thesaurus mode also expands through the top English meanings).
+  (Thesaurus mode also expands through the top two English meanings).
 * Exchange rates come from [ExchangeRate-API](https://www.exchangerate-api.com) (`open.er-api.com`, free, no key, updated daily).
   [fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) is the fallback.
   Unit conversion factors are built in and match Windows Calculator.
+
+### When Google Translate limits requests
+
+Google's free web endpoint is unofficial and throttles busy IP addresses (offices often share one), so its limit can't be raised.
+The [Cloud Translation quotas](https://cloud.google.com/translate/quotas) apply only to the paid, key-based Cloud Translation API,
+which has no dictionary or synonym data. Milon handles the limit instead:
+
+* **Cache:** lookups are remembered in `%APPDATA%\Milon\cache.json` (up to 1,500 entries, 30 days), so repeated words don't
+  call Google again. Thesaurus mode makes at most 3 requests per word.
+* **Cool-down:** after Google refuses, Milon stops asking it for 2 minutes (doubling up to 30 minutes while it keeps refusing).
+* **Backup sources**, used automatically in this order:
+  1. **Azure Translator**, if you add your own key in **Settings → Translation sources**.
+     The free F0 tier includes 2 million characters a month, with Hebrew ⇄ English dictionary lookups.
+     You can also make Azure the main source.
+  2. **[Wiktionary](https://en.wiktionary.org)** through [freedictionaryapi.com](https://freedictionaryapi.com) (free, no key,
+     1,000 requests an hour) for single words and short phrases: English meanings of Hebrew words, and English definitions,
+     synonyms and Hebrew translations. Inflected and prefixed Hebrew words (הלכתי, בבית) are looked up by their base form.
+     Wiktionary content is [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the popup links to the source page.
+  3. **[MyMemory](https://mymemory.translated.net)** (free, no key) for sentences, and for English words Wiktionary
+     can't translate. It allows 5,000 characters a day, or 50,000 if you enter an e-mail address in Settings.
+* The popup notes when backup sources were used and names them in the footer. You only get an error if every source fails.
+
+#### Getting a free Azure Translator key
+
+1. In the [Azure portal](https://portal.azure.com), choose **Create a resource → Translator**.
+2. Pick the **Free F0** pricing tier and a region (or Global).
+3. Open the resource's **Keys and Endpoint** page and copy **Key 1** and the **Location/Region**.
+4. Paste them into **Settings → Translation sources** and click **Test key**.
+
+The key is stored encrypted for your Windows user (DPAPI), not as plain text.
 
 ## Build from source
 
@@ -124,13 +154,14 @@ dotnet build -c Release
   The installer sources are in `installer\`, and the app icon is `assets\Milon.ico`.
 * **CI:** GitHub Actions builds the MSI on every push to `main` (see `.github/workflows/ci.yml`).
 * **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md` and both READMEs, build, then run
-  `gh release create vX.Y.Z dist\Milon-X.Y.Z-x64.msi`. Newer MSIs upgrade older installs in place.
+  `gh release create vX.Y dist\Milon-X.Y-x64.msi`. Newer MSIs upgrade older installs in place.
 * **Self-test:** also renders every popup style off-screen. `--snapshots <folder>` saves them as PNGs.
 
 ### Files
 
 * **Self-test log:** `%APPDATA%\Milon\selftest.log` (add `--offline` to skip the network checks).
 * **Settings and errors:** `%APPDATA%\Milon\settings.json` and `error.log` in the same folder.
+* **Lookup cache:** `%APPDATA%\Milon\cache.json`. It's safe to delete.
 * **Upgrading from Instant Translator:** settings from the old `%APPDATA%\InstantTranslator` folder are copied on first start.
 
 ## Known limitations
@@ -146,5 +177,6 @@ dotnet build -c Release
 
 ## License
 
-[MIT](LICENSE). Milon sends the text you look up to Google Translate and Datamuse, and downloads exchange rates
-from the services listed under [Data sources](#data-sources). Those services' own terms apply.
+[MIT](LICENSE). Milon sends the text you look up to Google Translate and Datamuse (and, when needed, to Azure Translator,
+freedictionaryapi.com and MyMemory), and downloads exchange rates from the services listed under [Data sources](#data-sources).
+Those services' own terms apply. Dictionary data from Wiktionary is licensed under CC BY-SA 4.0.

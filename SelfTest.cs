@@ -27,6 +27,41 @@ internal static class SelfTest
         [{"word":"glad","score":100,"tags":["adj"]},{"word":"felicitous","score":50,"tags":["syn","adj"]},{"word":"x"}]
         """;
 
+    // freedictionaryapi.com responses, trimmed.
+    private const string SampleWiktionaryHebrewJson = """
+        {"word":"שמח","entries":[
+          {"language":{"code":"he","name":"Hebrew"},"partOfSpeech":"adjective","pronunciations":[],
+           "forms":[{"word":"שָׂמֵחַ","tags":["canonical"]},{"word":"saméakh","tags":["romanization"]}],
+           "senses":[{"definition":"happy, glad, pleased","tags":[],"examples":[],"quotes":[],"synonyms":[],"antonyms":[],"subsenses":[]},
+                     {"definition":"merry, joyous, cheerful","synonyms":["עליז"]}],"synonyms":[],"antonyms":[]},
+          {"language":{"code":"he","name":"Hebrew"},"partOfSpeech":"verb",
+           "forms":[{"word":"שָׂמַח","tags":["canonical"]},{"word":"samákh","tags":["romanization"]}],
+           "senses":[{"definition":"(intransitive) to be happy, to rejoice"}]},
+          {"language":{"code":"he","name":"Hebrew"},"partOfSpeech":"name","senses":[{"definition":"a male given name"}]}],
+         "source":{"url":"https://en.wiktionary.org/wiki/שמח","license":{"name":"CC BY-SA 4.0","url":"https://creativecommons.org/licenses/by-sa/4.0"}}}
+        """;
+
+    private const string SampleWiktionaryEnglishJson = """
+        {"word":"happy","entries":[{"language":{"code":"en","name":"English"},"partOfSpeech":"adjective",
+          "senses":[{"definition":"Having a feeling arising from a consciousness of well-being or of enjoyment.","examples":["Music makes me feel happy."],
+                     "synonyms":["cheerful","content","happy as a clam at high water"],
+                     "translations":[{"language":{"code":"he","name":"Hebrew"},"word":"מאושר"},{"language":{"code":"he","name":"Hebrew"},"word":"שָׂמֵחַ"},
+                                     {"language":{"code":"fr","name":"French"},"word":"heureux"}]},
+                    {"definition":"Lucky.","synonyms":["fortunate"]}],
+          "synonyms":["glad"],"antonyms":["sad"]}],
+         "source":{"url":"https://en.wiktionary.org/wiki/happy"}}
+        """;
+
+    private const string SampleAzureDictionaryJson = """
+        [{"normalizedSource":"happy","displaySource":"happy","translations":[
+          {"normalizedTarget":"שמח","displayTarget":"שמח","posTag":"ADJ","confidence":0.6,"prefixWord":"",
+           "backTranslations":[{"normalizedText":"happy","displayText":"happy","numExamples":5,"frequencyCount":100},
+                               {"normalizedText":"glad","displayText":"glad","numExamples":2,"frequencyCount":20}]},
+          {"normalizedTarget":"מאושר","displayTarget":"מאושר","posTag":"ADJ","confidence":0.3,"prefixWord":"",
+           "backTranslations":[{"normalizedText":"happy","displayText":"happy","numExamples":1,"frequencyCount":10}]},
+          {"normalizedTarget":"אושר","displayTarget":"אושר","posTag":"NOUN","confidence":0.1,"prefixWord":"","backTranslations":[]}]}]
+        """;
+
     /// <summary>Lays out every popup style off-screen with sample content (no network).</summary>
     private static IReadOnlyList<string> RenderPopups(string? snapshotFolder)
     {
@@ -43,7 +78,7 @@ internal static class SelfTest
         var settings = new AppSettings();
         using var http = new System.Net.Http.HttpClient();
         var popup = new PopupWindow(
-            new TranslationService(http, () => 15), new ConverterEngine(currency), () => settings, () => { }, (_, _, _) => { }, null);
+            new TranslationService(http, () => settings), new ConverterEngine(currency), () => settings, () => { }, (_, _, _) => { }, null);
         try
         {
             return popup.RenderSnapshots(SampleTranslate(), SampleLongTranslate(), SampleThesaurus(), snapshotFolder);
@@ -81,15 +116,20 @@ internal static class SelfTest
         return r;
     }
 
-    private static LookupResult SampleLongTranslate() => new()
+    private static LookupResult SampleLongTranslate()
     {
-        Mode = LookupMode.Translate,
-        Query = "שלום, מה שלומך היום? אני מקווה שהכול בסדר.",
-        Source = Lang.Hebrew,
-        Target = Lang.English,
-        Translation = "Hello, how are you today? I hope everything is fine.",
-        IsShortText = false,
-    };
+        var r = new LookupResult
+        {
+            Mode = LookupMode.Translate,
+            Query = "שלום, מה שלומך היום? אני מקווה שהכול בסדר.",
+            Source = Lang.Hebrew,
+            Target = Lang.English,
+            Translation = "Hello, how are you today? I hope everything is fine.",
+            IsShortText = false,
+        };
+        r.Sources.Add(SourceNames.MyMemory); // renders the "via …" footer line
+        return r;
+    }
 
     private static LookupResult SampleThesaurus()
     {
@@ -250,6 +290,206 @@ internal static class SelfTest
                 string.Join(" | ", groups.Select(g => $"{g.PartOfSpeech}: {string.Join(",", g.Words)}")));
         });
 
+        Try("Wiktionary parsing", () =>
+        {
+            var he = FreeDictionaryClient.Parse(SampleWiktionaryHebrewJson, Lang.Hebrew, out var noLemma);
+            Check("Hebrew: English glosses are the translation", he != null && he.Translation == "happy" && noLemma == null, he?.Translation);
+            Check("Hebrew: glosses by part of speech, names skipped", he != null && he.Dictionary.Count == 2
+                && string.Join(",", he.Dictionary[0].Terms.Select(t => t.Word)) == "happy,glad,pleased,merry,joyous,cheerful"
+                && string.Join(",", he.Dictionary[1].Terms.Select(t => t.Word)) == "to be happy,to rejoice",
+                he == null ? null : string.Join(" | ", he.Dictionary.Select(g => $"{g.PartOfSpeech}: {string.Join(",", g.Terms.Select(t => t.Word))}")));
+            Check("Hebrew: romanization, synonyms, source", he != null && he.SourceTransliteration == "saméakh"
+                && he.Synsets.Count == 1 && he.Synsets[0].Words[0] == "עליז"
+                && he.SourceUrl == "https://en.wiktionary.org/wiki/שמח" && he.Providers.SequenceEqual(new[] { SourceNames.Wiktionary }));
+
+            var en = FreeDictionaryClient.Parse(SampleWiktionaryEnglishJson, Lang.English, out _);
+            Check("English: Hebrew translations only", en != null && en.Translation == "מאושר" && en.Dictionary.Count == 1
+                && en.Dictionary[0].Terms.Count == 2 && en.Dictionary[0].Terms[0].BackTranslations[0].StartsWith("Having a feeling"),
+                en == null ? null : string.Join(",", en.Dictionary.SelectMany(g => g.Terms).Select(t => t.Word)));
+            Check("English: synonyms without long idioms", en != null
+                && string.Join(",", en.Synsets.SelectMany(g => g.Words)) == "cheerful,content,fortunate,glad",
+                en == null ? null : string.Join(",", en.Synsets.SelectMany(g => g.Words)));
+            Check("English: definitions with examples", en != null && en.Definitions.Count == 1 && en.Definitions[0].Entries.Count == 2
+                && en.Definitions[0].Entries[0].Example == "Music makes me feel happy.");
+            Check("no entries", FreeDictionaryClient.Parse("""{"word":"xyz","entries":[],"source":{"url":"https://en.wiktionary.org"}}""", Lang.Hebrew, out _) == null);
+
+            string Glosses(string definition, out string? lemma)
+            {
+                var list = new List<string>();
+                lemma = FreeDictionaryClient.ExtractGlosses(definition, list);
+                return string.Join(",", list);
+            }
+
+            Check("gloss: tags removed", Glosses("(uncountable, formal) well-being, welfare", out var l1) == "well-being,welfare" && l1 == null);
+            Check("gloss: inflected form", Glosses("First-person singular past (suffix conjugation) of הָלַךְ (halákh): (I) went, was going, etc.", out var l2) == "went,was going"
+                && l2 == "הלך", $"{Glosses("First-person singular past (suffix conjugation) of הָלַךְ (halákh): (I) went, was going, etc.", out _)} / {l2}");
+            Check("gloss: form-of gives the base word", Glosses("to-infinitive of הָלַךְ (halákh).", out var l3) == "" && l3 == "הלך");
+            Check("gloss: quoted meaning", Glosses("defective spelling of סיפר (“to tell”).", out var l4) == "to tell" && l4 == "סיפר");
+            Check("URL", FreeDictionaryClient.BuildUrl("happy", Lang.English) == "https://freedictionaryapi.com/api/v1/entries/en/happy?translations=true"
+                && FreeDictionaryClient.BuildUrl("שמח", Lang.Hebrew).StartsWith("https://freedictionaryapi.com/api/v1/entries/he/%D7%A9"));
+        });
+
+        Try("MyMemory parsing", () =>
+        {
+            Check("translation, added period removed", MyMemoryClient.Parse("""{"responseData":{"translatedText":"Happy.","match":0.99},"quotaFinished":false,"responseStatus":200}""", "שמח") == "Happy");
+            Check("period kept for sentences", MyMemoryClient.Parse("""{"responseData":{"translatedText":"I am here."},"responseStatus":200}""", "אני כאן.") == "I am here.");
+            Check("HTML entities decoded", MyMemoryClient.Parse("""{"responseData":{"translatedText":"it&#39;s fine"},"responseStatus":"200"}""", "x") == "it's fine");
+
+            var quota = false;
+            try
+            {
+                MyMemoryClient.Parse("""{"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY."},"quotaFinished":true,"responseStatus":429}""", "x");
+            }
+            catch (RateLimitedException)
+            {
+                quota = true;
+            }
+
+            Check("used-up quota is a rate limit", quota);
+
+            var bad = false;
+            try
+            {
+                MyMemoryClient.Parse("""{"responseData":{"translatedText":"x"},"responseStatus":"403","responseDetails":"INVALID LANGUAGE PAIR"}""", "x");
+            }
+            catch (TranslationException ex) when (ex is not RateLimitedException)
+            {
+                bad = ex.Message.Contains("INVALID LANGUAGE PAIR");
+            }
+
+            Check("error status", bad);
+
+            var longText = string.Concat(Enumerable.Repeat("זהו משפט ארוך בעברית שצריך לפצל לחלקים. ", 30)).Trim();
+            var chunks = MyMemoryClient.Chunk(longText);
+            Check("long text split at sentences under 500 bytes", chunks.Count > 1
+                && chunks.All(c => Encoding.UTF8.GetByteCount(c) <= 480 && c.EndsWith('.'))
+                && string.Join(" ", chunks) == longText, $"{chunks.Count} chunks");
+            Check("short text is one chunk", MyMemoryClient.Chunk("hello").Count == 1);
+            Check("URL", MyMemoryClient.BuildUrl("hi", Lang.English, Lang.Hebrew, " me@example.com ") == "https://api.mymemory.translated.net/get?q=hi&langpair=en|he&de=me%40example.com");
+        });
+
+        Try("Azure Translator parsing", () =>
+        {
+            Check("translation", AzureTranslatorClient.ParseTranslation("""[{"translations":[{"text":"שמח","to":"he"}]}]""") == "שמח");
+            var groups = AzureTranslatorClient.ParseDictionary(SampleAzureDictionaryJson);
+            Check("dictionary by part of speech", groups.Count == 2 && groups[0].PartOfSpeech == "adjective" && groups[0].Terms.Count == 2
+                && groups[0].Terms[0].BackTranslations.Contains("glad") && groups[1].PartOfSpeech == "noun" && groups[0].BaseForm == "happy",
+                string.Join(" | ", groups.Select(g => $"{g.PartOfSpeech}: {string.Join(",", g.Terms.Select(t => t.Word))}")));
+        });
+
+        Try("lookup cache", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"milon-selftest-cache-{Guid.NewGuid():N}.json");
+            var cache = new LookupCache(path, capacity: 10);
+            try
+            {
+                var lookup = FreeDictionaryClient.Parse(SampleWiktionaryHebrewJson, Lang.Hebrew, out _)!;
+                cache.Set("k", lookup);
+                cache.Set("expired", lookup, TimeSpan.Zero);
+                Check("hit / expired miss", cache.TryGet("k", out var hit) && hit.Translation == "happy" && !cache.TryGet("expired", out _));
+                cache.Flush();
+
+                var reloaded = new LookupCache(path);
+                Check("saved and reloaded", reloaded.TryGet("k", out var back) && back.Translation == "happy"
+                    && back.Dictionary.Count == 2 && back.Dictionary[0].Terms.Count == 6 && back.SourceTransliteration == "saméakh"
+                    && back.Providers.SequenceEqual(new[] { SourceNames.Wiktionary }) && !reloaded.TryGet("expired", out _));
+
+                for (var i = 0; i < 30; i++)
+                {
+                    cache.Set($"n{i}", lookup);
+                }
+
+                Check("least recently used entries dropped", cache.Count <= 10 && cache.TryGet("n29", out _) && !cache.TryGet("n0", out _), cache.Count.ToString());
+            }
+            finally
+            {
+                cache.Flush(); // so the delayed save has nothing left to write
+                File.Delete(path);
+            }
+        });
+
+        Try("source settings", () =>
+        {
+            var s = new AppSettings { AzureTranslatorKey = "secret-key-123", AzureTranslatorRegion = "westeurope", TranslationProvider = "azure" };
+            var json = SettingsStore.Serialize(s);
+            var back = SettingsStore.Deserialize(json);
+            Check("Azure key stored encrypted", !json.Contains("secret-key-123") && back?.AzureTranslatorKey == "secret-key-123" && back.HasAzureKey);
+            Check("provider normalized", back?.TranslationProvider == TranslationProviders.Azure
+                && SettingsStore.Deserialize("""{"TranslationProvider":"bogus"}""")?.TranslationProvider == TranslationProviders.Google);
+            Check("old settings: Google, no key", SettingsStore.Deserialize("""{"Theme":"Dark"}""") is { TranslationProvider: "Google", HasAzureKey: false, MyMemoryEmail: "" });
+            Check("undecryptable key is empty", SecretProtector.Unprotect("bm90LWVuY3J5cHRlZA==") == "" && SecretProtector.Protect("  ") == "");
+        });
+
+        Try("fallback when Google limits requests", () =>
+        {
+            var googleCalls = 0;
+            var myMemoryCalls = 0;
+            var backupsDown = false;
+            using var handler = new FakeHandler(request =>
+            {
+                var url = request.RequestUri!.AbsoluteUri;
+                if (url.Contains("translate.googleapis.com"))
+                {
+                    Interlocked.Increment(ref googleCalls);
+                    return (System.Net.HttpStatusCode.TooManyRequests, "");
+                }
+
+                if (backupsDown)
+                {
+                    return (System.Net.HttpStatusCode.ServiceUnavailable, "");
+                }
+
+                if (url.Contains("freedictionaryapi.com"))
+                {
+                    return url.Contains("/entries/he/") ? (System.Net.HttpStatusCode.OK, SampleWiktionaryHebrewJson)
+                        : url.Contains("/entries/en/happy") ? (System.Net.HttpStatusCode.OK, SampleWiktionaryEnglishJson)
+                        : (System.Net.HttpStatusCode.NotFound, """{"error":"not found"}""");
+                }
+
+                if (url.Contains("mymemory"))
+                {
+                    Interlocked.Increment(ref myMemoryCalls);
+                    return (System.Net.HttpStatusCode.OK, """{"responseData":{"translatedText":"שמח"},"quotaFinished":false,"responseStatus":200}""");
+                }
+
+                return (System.Net.HttpStatusCode.OK, "[]"); // Datamuse
+            });
+            using var fakeHttp = new System.Net.Http.HttpClient(handler);
+            var service = new TranslationService(fakeHttp, () => new AppSettings());
+
+            var he = service.LookupAsync("שמח", LookupMode.Translate, CancellationToken.None).GetAwaiter().GetResult();
+            Check("Hebrew word translated by Wiktionary", he.Translation == "happy" && he.Sources.Contains(SourceNames.Wiktionary)
+                && !he.Sources.Contains(SourceNames.Google) && he.WiktionaryUrl != null && he.Transliteration == "saméakh",
+                $"\"{he.Translation}\" via {string.Join(", ", he.Sources)}");
+            Check("note explains the backup sources", he.Notes.Any(n => n.Contains("limiting requests")), string.Join(" ", he.Notes));
+            Check("Google cools down after refusing", service.GoogleCoolingDown && googleCalls == 1, $"{googleCalls} Google call(s)");
+            Check("synonyms of the translation from Wiktionary", he.TargetSynonymsFor == "happy"
+                && he.TargetSynonyms.SelectMany(g => g.Words).Contains("cheerful"), string.Join(",", he.TargetSynonyms.SelectMany(g => g.Words)));
+
+            var en = service.LookupAsync("happy", LookupMode.Translate, CancellationToken.None).GetAwaiter().GetResult();
+            Check("English word: MyMemory translation + Wiktionary dictionary", en.Translation == "שמח"
+                && en.Sources.SequenceEqual(new[] { SourceNames.Wiktionary, SourceNames.MyMemory }) && en.Dictionary.Count == 1
+                && en.Definitions.Count == 1, $"\"{en.Translation}\" via {string.Join(", ", en.Sources)}");
+            Check("Google skipped during the cool-down", googleCalls == 1, $"{googleCalls} Google call(s)");
+
+            var calls = myMemoryCalls;
+            service.LookupAsync("happy", LookupMode.Translate, CancellationToken.None).GetAwaiter().GetResult();
+            Check("repeated lookup comes from the cache", myMemoryCalls == calls);
+
+            backupsDown = true;
+            string? error = null;
+            try
+            {
+                service.LookupAsync("good morning to you", LookupMode.Translate, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch (RateLimitedException ex)
+            {
+                error = ex.Message;
+            }
+
+            Check("clear error when every source fails", error != null && error.Contains("backup sources"), error);
+        });
+
         Try("quantity parsing", () =>
         {
             void Expect(string text, double value, UnitCategory? category, string? unit)
@@ -402,7 +642,7 @@ internal static class SelfTest
 
             Write("--- online checks (Google Translate + Datamuse) ---");
             using var http = HttpFactory.Create();
-            var service = new TranslationService(http, () => 15);
+            var service = new TranslationService(http, () => new AppSettings());
 
             void Online(string text, LookupMode mode, Func<LookupResult, bool> ok)
             {
@@ -425,6 +665,26 @@ internal static class SelfTest
             Online("Good morning, how are you today?", LookupMode.Translate, r => r.Translation.Any(TextUtil.IsHebrewLetter));
             Online("happy", LookupMode.Thesaurus, r => r.SourceSynonyms.Count > 0);
             Online("שמח", LookupMode.Thesaurus, r => r.SourceSynonyms.Count > 0);
+
+            Write("--- online checks (backup sources) ---");
+            Try("online Wiktionary", () =>
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                var wiktionary = new FreeDictionaryClient(http);
+                var he = wiktionary.LookupAsync("שמח", Lang.Hebrew, cts.Token).GetAwaiter().GetResult();
+                Check("Wiktionary Hebrew → English", he != null && he.Dictionary.SelectMany(g => g.Terms).Any(t => t.Word == "happy"), he?.Translation);
+                var inflected = wiktionary.LookupAsync("ללכת", Lang.Hebrew, cts.Token).GetAwaiter().GetResult();
+                Check("Wiktionary inflected form → base word", inflected is { Translation.Length: > 0 }, inflected?.Translation);
+                var en = wiktionary.LookupAsync("happy", Lang.English, cts.Token).GetAwaiter().GetResult();
+                Check("Wiktionary English", en != null && en.Definitions.Count > 0 && en.Synsets.Count > 0,
+                    en == null ? null : $"\"{en.Translation}\", {en.Definitions.Count} definition group(s)");
+            });
+            Try("online MyMemory", () =>
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                var text = new MyMemoryClient(http).TranslateAsync("good morning", Lang.English, Lang.Hebrew, null, cts.Token).GetAwaiter().GetResult();
+                Check("MyMemory English → Hebrew", text.Any(TextUtil.IsHebrewLetter), text);
+            });
         }
 
         Write(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
@@ -440,5 +700,26 @@ internal static class SelfTest
         }
 
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>Answers HTTP requests without the network, for testing the fallback chain.</summary>
+    private sealed class FakeHandler : System.Net.Http.HttpMessageHandler
+    {
+        private readonly Func<System.Net.Http.HttpRequestMessage, (System.Net.HttpStatusCode Status, string Body)> _respond;
+
+        public FakeHandler(Func<System.Net.Http.HttpRequestMessage, (System.Net.HttpStatusCode Status, string Body)> respond)
+        {
+            _respond = respond;
+        }
+
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var (status, body) = _respond(request);
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(status)
+            {
+                Content = new System.Net.Http.StringContent(body, Encoding.UTF8, "application/json"),
+                RequestMessage = request,
+            });
+        }
     }
 }

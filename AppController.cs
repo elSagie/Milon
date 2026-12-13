@@ -24,6 +24,7 @@ internal sealed class AppController : IDisposable
     private readonly MouseHook _mouse;
     private readonly PopupWindow _popup;
     private readonly CurrencyService _currency;
+    private readonly TranslationService _service;
     private readonly DispatcherTimer _ratesTimer;
     private readonly Forms.NotifyIcon _tray;
     private readonly Forms.ToolStripMenuItem _pauseItem;
@@ -40,7 +41,7 @@ internal sealed class AppController : IDisposable
         _settings = _store.Load();
         ThemeHelper.ApplyWinFormsColorMode(_settings.Theme); // must precede creating the tray menu
         _http = HttpFactory.Create();
-        var service = new TranslationService(_http, () => _settings.MaxSynonymsPerGroup);
+        _service = new TranslationService(_http, () => _settings, new LookupCache(TranslationService.DefaultCachePath));
         _capture = new TextCapture(() => _settings);
         _appIcon = IconFactory.CreateAppIcon();
         _windowIcon = IconFactory.ToImageSource(_appIcon);
@@ -55,7 +56,7 @@ internal sealed class AppController : IDisposable
         _ratesTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
         _ratesTimer.Tick += (_, _) => RefreshRatesIfStale();
 
-        _popup = new PopupWindow(service, new ConverterEngine(_currency), () => _settings, OpenSettings, OnConverterChanged, _windowIcon);
+        _popup = new PopupWindow(_service, new ConverterEngine(_currency), () => _settings, OpenSettings, OnConverterChanged, _windowIcon);
         _popup.ApplyTheme(PopupStyles.Parse(_settings.PopupStyle), ThemeHelper.IsDark(_settings.Theme));
         _popup.IsVisibleChanged += (_, _) => _mouse.ReportMouseDown = _popup.IsVisible;
         _mouse.MouseDown += pt => _popup.OnGlobalMouseDown(pt);
@@ -127,6 +128,7 @@ internal sealed class AppController : IDisposable
         _hotkeys.Dispose();
         _mouse.Dispose();
         _popup.ForceClose();
+        _service.FlushCache();
         _http.Dispose();
     }
 
@@ -367,6 +369,7 @@ internal sealed class AppController : IDisposable
             + "• Apps running as administrator can't be read unless Milon also runs as administrator." + Environment.NewLine
             + Environment.NewLine
             + "Translations: Google Translate. English thesaurus: Google + Datamuse. Hebrew synonyms are derived from shared English meanings." + Environment.NewLine
+            + "When Google Translate limits requests, Milon uses your Azure Translator key (if set in Settings), then Wiktionary (freedictionaryapi.com, CC BY-SA) and MyMemory." + Environment.NewLine
             + "Exchange rates: ExchangeRate-API (open.er-api.com), with fawazahmed0/currency-api as a fallback.";
         MessageBox.Show(text, $"Milon {AppInfo.Version} – How to use", MessageBoxButton.OK, MessageBoxImage.Information);
     }
@@ -408,7 +411,9 @@ internal static class HttpFactory
 
 internal static class AppInfo
 {
-    /// <summary>"1.0.0" from the project's &lt;Version&gt;.</summary>
+    /// <summary>"1.3" (or "1.3.1" for a hotfix) from the project's &lt;Version&gt;.</summary>
     public static string Version { get; } =
-        typeof(AppInfo).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
+        typeof(AppInfo).Assembly.GetName().Version is { } v
+            ? (v.Build > 0 ? $"{v.Major}.{v.Minor}.{v.Build}" : $"{v.Major}.{v.Minor}")
+            : "1.0";
 }

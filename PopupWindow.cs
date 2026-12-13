@@ -806,6 +806,35 @@ internal sealed class PopupWindow : Window
         var source = r?.Source ?? LanguageDetector.Detect(text);
         var target = source.Other();
         var escaped = Uri.EscapeDataString(text);
+
+        // Shown when anything other than Google answered (backup sources or the user's Azure key).
+        var sources = r == null ? new List<string>() : r.Sources.ToList();
+        if (sources.Count > 0 && !(sources.Count == 1 && sources[0] == SourceNames.Google))
+        {
+            _footer.Inlines.Add(new Run("via "));
+            for (var i = 0; i < sources.Count; i++)
+            {
+                if (i > 0)
+                {
+                    _footer.Inlines.Add(new Run(" · "));
+                }
+
+                if (sources[i] == SourceNames.Wiktionary)
+                {
+                    // Wiktionary content is CC BY-SA: credit it and link to the page.
+                    var link = Link(SourceNames.Wiktionary, r!.WiktionaryUrl ?? $"https://en.wiktionary.org/wiki/{escaped}");
+                    link.ToolTip = "Dictionary data from Wiktionary (CC BY-SA 4.0), via freedictionaryapi.com";
+                    _footer.Inlines.Add(link);
+                }
+                else
+                {
+                    _footer.Inlines.Add(new Run(sources[i]));
+                }
+            }
+
+            _footer.Inlines.Add(new LineBreak());
+        }
+
         _footer.Inlines.Add(new Run("Open in: "));
         _footer.Inlines.Add(Link("Morfix", $"https://www.morfix.co.il/{escaped}"));
         _footer.Inlines.Add(new Run("  ·  "));

@@ -1,10 +1,59 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows.Input;
 using Microsoft.Win32;
 
 namespace Milon;
+
+public static class TranslationProviders
+{
+    public const string Google = "Google";
+    public const string Azure = "Azure";
+
+    public static string Normalize(string? value) =>
+        string.Equals(value?.Trim(), Azure, StringComparison.OrdinalIgnoreCase) ? Azure : Google;
+}
+
+/// <summary>Encrypts secrets for the current Windows user (DPAPI), so settings.json holds no plain-text key.</summary>
+public static class SecretProtector
+{
+    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Milon.Settings.v1");
+
+    public static string Protect(string? secret)
+    {
+        if (string.IsNullOrWhiteSpace(secret))
+        {
+            return "";
+        }
+
+        var data = ProtectedData.Protect(Encoding.UTF8.GetBytes(secret.Trim()), Entropy, DataProtectionScope.CurrentUser);
+        return Convert.ToBase64String(data);
+    }
+
+    /// <summary>Empty when there is no secret or it was encrypted by another user or machine.</summary>
+    public static string Unprotect(string? encrypted)
+    {
+        if (string.IsNullOrWhiteSpace(encrypted))
+        {
+            return "";
+        }
+
+        try
+        {
+            var data = ProtectedData.Unprotect(Convert.FromBase64String(encrypted), Entropy, DataProtectionScope.CurrentUser);
+            return Encoding.UTF8.GetString(data);
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException)
+        {
+            AppPaths.Log("A saved key could not be decrypted (settings copied from another user or PC?).", ex);
+            return "";
+        }
+    }
+}
 
 public enum MouseTriggerButton
 {
@@ -43,6 +92,25 @@ public sealed class AppSettings
     public string LastConvertCategory { get; set; } = nameof(UnitCategory.Currency);
     /// <summary>Last [from, to] unit ids per converter category.</summary>
     public Dictionary<string, string[]> LastUnits { get; set; } = new();
+
+    /// <summary>"Google" (free, default) or "Azure" (needs the user's Azure Translator key).</summary>
+    public string TranslationProvider { get; set; } = TranslationProviders.Google;
+    /// <summary>Azure Translator key, encrypted for the current Windows user (DPAPI). Use <see cref="AzureTranslatorKey"/>.</summary>
+    public string AzureTranslatorKeyEncrypted { get; set; } = "";
+    /// <summary>Azure resource region, e.g. "westeurope"; empty or "global" for a global resource.</summary>
+    public string AzureTranslatorRegion { get; set; } = "";
+    /// <summary>Sent to MyMemory to raise its free limit from 5,000 to 50,000 characters a day.</summary>
+    public string MyMemoryEmail { get; set; } = "";
+
+    [JsonIgnore]
+    public string AzureTranslatorKey
+    {
+        get => SecretProtector.Unprotect(AzureTranslatorKeyEncrypted);
+        set => AzureTranslatorKeyEncrypted = SecretProtector.Protect(value);
+    }
+
+    [JsonIgnore]
+    public bool HasAzureKey => !string.IsNullOrWhiteSpace(AzureTranslatorKeyEncrypted);
 
     public AppSettings Clone()
     {
@@ -101,6 +169,10 @@ public sealed class SettingsStore
             settings.HomeCurrency ??= "";
             settings.LastConvertCategory ??= nameof(UnitCategory.Currency);
             settings.PopupStyle ??= nameof(Milon.PopupStyle.Bridge);
+            settings.TranslationProvider = TranslationProviders.Normalize(settings.TranslationProvider);
+            settings.AzureTranslatorKeyEncrypted ??= "";
+            settings.AzureTranslatorRegion ??= "";
+            settings.MyMemoryEmail ??= "";
         }
 
         return settings;

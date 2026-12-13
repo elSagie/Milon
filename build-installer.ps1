@@ -21,6 +21,10 @@ Set-Location -LiteralPath $PSScriptRoot
 $project = Join-Path $PSScriptRoot 'Milon.csproj'
 $version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 if (-not $version) { throw 'Could not read <Version> from Milon.csproj.' }
+# Releases are named Major.Minor (1.3); Windows Installer compares three-part versions (1.3.0) for upgrades.
+$parts = @($version.Split('.'))
+while ($parts.Count -lt 3) { $parts += '0' }
+$msiVersion = ($parts | Select-Object -First 3) -join '.'
 
 function New-MilonIcon([string]$Path) {
     Add-Type -AssemblyName System.Drawing
@@ -111,7 +115,7 @@ Write-Host "`n== Building the MSI =="
 $dist = Join-Path $PSScriptRoot 'dist'
 if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
 dotnet build (Join-Path $PSScriptRoot 'installer\Milon.Installer.wixproj') -c Release -nologo `
-    "-p:MilonVersion=$version" "-p:MilonPublishDir=$publishDir"
+    "-p:MilonVersion=$msiVersion" "-p:MilonFileVersion=$version" "-p:MilonPublishDir=$publishDir"
 if ($LASTEXITCODE -ne 0) { throw 'Building the MSI failed.' }
 
 $msi = Get-ChildItem -LiteralPath $dist -Filter "Milon-$version-x64.msi" -Recurse | Select-Object -First 1
