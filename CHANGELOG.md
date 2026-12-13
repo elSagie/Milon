@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.0
+
+Milon now translates between **any languages**, not only Hebrew ⇄ English, and its UI speaks 21 languages.
+
+* **All languages:** translation works for the ~130 languages Google Translate supports. The 20 most-spoken languages
+  plus Hebrew get full support: tuned language detection, Windows fonts for their scripts, and a UI translation.
+* **My language / Other language (Settings → Languages):** text in My language is translated into the Other language;
+  text in the Other language, or in any third language, is translated into My language. Settings from 1.x keep
+  Hebrew ⇄ English with an English UI, so nothing changes until you pick other languages.
+* **Fast detection:** the language is found locally from its script (Hebrew, Cyrillic, Devanagari, kana…) plus small
+  word and letter profiles for languages that share a script (English/Spanish, Hindi/Marathi, Arabic/Urdu,
+  Chinese/Japanese). When that can't tell, Google detects it in the same request, so there's no extra wait.
+* **Change the language in the popup:** click the language name in either half of the frame to correct the source
+  language or translate into another language.
+* **Synonyms in every language:** synonyms of languages other than English are derived from shared English meanings,
+  the way Hebrew synonyms always were. For pairs without English (e.g. Spanish → Hebrew), Milon makes one extra
+  request into English, in parallel, so the popup isn't slower; it does use up Google's free quota a little faster.
+* **UI languages (Settings → Languages → Milon's language):** menus, popup, settings and messages in English,
+  Arabic, Bengali, Chinese, French, German, Hebrew, Hindi, Indonesian, Italian, Japanese, Korean, Marathi, Portuguese,
+  Russian, Spanish, Tamil, Telugu, Turkish, Urdu or Vietnamese. Hebrew, Arabic and Urdu UIs are right-to-left.
+  The translations other than English are machine-made (Hebrew corrected by hand) and open to review.
+* **Backup sources for every language:** Azure Translator and MyMemory translate any pair (both detect the language
+  when Milon can't); Wiktionary is used when English is one side.
+* **Long Chinese, Japanese or Hindi text** is shortened to fit Google's request size instead of failing.
+* **Unchanged:** the converter still recognizes English and Hebrew unit words (symbols like `$`, `€`, `km`, `°F` work
+  in any language).
+
 ## 1.4
 
 * **New app icon:** an orange tile with two swap arrows around "A", a clicking cursor and "文". Every size is drawn

@@ -7,8 +7,8 @@ namespace Milon;
 
 /// <summary>
 /// Wiktionary data through https://freedictionaryapi.com (free, no key, 1,000 requests/hour per IP).
-/// Hebrew entries have English glosses (a Hebrew→English dictionary); English entries have definitions,
-/// synonyms, antonyms and, with translations=true, Hebrew translations.
+/// Entries of other languages have English glosses (a foreign→English dictionary); English entries have definitions,
+/// synonyms, antonyms and, with translations=true, translations into other languages.
 /// Content is CC BY-SA, so the popup links back to the Wiktionary page.
 /// </summary>
 public sealed class FreeDictionaryClient
@@ -17,8 +17,14 @@ public sealed class FreeDictionaryClient
     private const string HebrewPrefixes = "בהולמשכ";
     private static readonly Regex Parens = new(@"\([^()]*\)", RegexOptions.Compiled);
     private static readonly Regex Quoted = new("[“\"]([^”\"]+)[”\"]", RegexOptions.Compiled);
-    // "to-infinitive of הָלַךְ (halákh)", "defective spelling of סיפר", "plural of ...".
-    private static readonly Regex FormOf = new(@"\bof\s+(?<lemma>[\u05D0-\u05EA][\u0591-\u05C7\u05D0-\u05EA\u05F3\u05F4]*)", RegexOptions.Compiled);
+    // "to-infinitive of הָלַךְ (halákh)", "defective spelling of סיפר", "plural of casa".
+    private static readonly Regex FormOf = new(@"\bof\s+(?<lemma>[^\s(),.:;“”""]+)", RegexOptions.Compiled);
+    // A form-of definition names the kind of form before "of"; "a type of bird" is a gloss, not a form.
+    private static readonly Regex FormWord = new(
+        @"\b(plural|singular|form|inflection|spelling|participle|infinitive|conjugation|feminine|masculine|gerund|tense|person|"
+        + @"superlative|comparative|diminutive|augmentative|variant|imperative|subjunctive|indicative|construct|possessive|"
+        + @"genitive|dative|accusative|nominative|vocative|instrumental|locative|ablative|romanization|abbreviation|alternative|misspelling)\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private readonly HttpClient _http;
 
     public FreeDictionaryClient(HttpClient http)
@@ -27,12 +33,14 @@ public sealed class FreeDictionaryClient
     }
 
     public static string BuildUrl(string word, Lang lang) =>
-        $"{Endpoint}/{lang.IsoCode()}/{Uri.EscapeDataString(word)}" + (lang == Lang.English ? "?translations=true" : "");
+        $"{Endpoint}/{lang.WikiId}/{Uri.EscapeDataString(word)}" + (lang == Lang.English ? "?translations=true" : "");
 
-    /// <summary>Null when Wiktionary has no entry. Tries the base form for Hebrew inflections and prefixes.</summary>
-    public async Task<ProviderLookup?> LookupAsync(string word, Lang lang, CancellationToken ct)
+    /// <summary>Null when Wiktionary has no entry. Tries the base form of inflections (and Hebrew prefixes).</summary>
+    /// <param name="target">For English words: the language of the translations to keep.</param>
+    public async Task<ProviderLookup?> LookupAsync(string word, Lang lang, CancellationToken ct, Lang? target = null)
     {
-        var first = await FetchAsync(word, lang, ct).ConfigureAwait(false);
+        target ??= Lang.Hebrew;
+        var first = await FetchAsync(word, lang, target, ct).ConfigureAwait(false);
         if (first.Lookup is { Translation.Length: > 0 } || first.Lookup is { Definitions.Count: > 0 })
         {
             return first.Lookup;
@@ -40,17 +48,14 @@ public sealed class FreeDictionaryClient
 
         // One more request at most: the lemma of an inflected form, a word without its prefix, or lower case.
         string? retry = null;
-        if (lang == Lang.Hebrew)
+        var plain = lang == Lang.Hebrew ? TextUtil.StripNiqqud(word) : word;
+        if (first.Lemma != null && first.Lemma != plain)
         {
-            var plain = TextUtil.StripNiqqud(word);
-            if (first.Lemma != null && first.Lemma != plain)
-            {
-                retry = first.Lemma;
-            }
-            else if (first.Lookup == null && !plain.Contains(' ') && plain.Length >= 4 && HebrewPrefixes.Contains(plain[0]))
-            {
-                retry = plain[1..];
-            }
+            retry = first.Lemma;
+        }
+        else if (lang == Lang.Hebrew && first.Lookup == null && !plain.Contains(' ') && plain.Length >= 4 && HebrewPrefixes.Contains(plain[0]))
+        {
+            retry = plain[1..];
         }
         else if (first.Lookup == null && word != word.ToLowerInvariant())
         {
@@ -62,11 +67,11 @@ public sealed class FreeDictionaryClient
             return first.Lookup;
         }
 
-        var second = await FetchAsync(retry, lang, ct).ConfigureAwait(false);
+        var second = await FetchAsync(retry, lang, target, ct).ConfigureAwait(false);
         return second.Lookup ?? first.Lookup;
     }
 
-    private async Task<(ProviderLookup? Lookup, string? Lemma)> FetchAsync(string word, Lang lang, CancellationToken ct)
+    private async Task<(ProviderLookup? Lookup, string? Lemma)> FetchAsync(string word, Lang lang, Lang target, CancellationToken ct)
     {
         string json;
         try
@@ -79,12 +84,12 @@ public sealed class FreeDictionaryClient
 
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                throw new RateLimitedException("The Wiktionary dictionary is limiting requests.");
+                throw new RateLimitedException(L.T("The Wiktionary dictionary is limiting requests."));
             }
 
             if (!response.IsSuccessStatusCode)
             {
-                throw new TranslationException($"The Wiktionary dictionary returned HTTP {(int)response.StatusCode}.");
+                throw new TranslationException(L.F("The Wiktionary dictionary returned HTTP {0}.", (int)response.StatusCode));
             }
 
             json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -99,27 +104,28 @@ public sealed class FreeDictionaryClient
         }
         catch (Exception ex)
         {
-            throw new TranslationException("Could not reach the Wiktionary dictionary.", ex);
+            throw new TranslationException(L.T("Could not reach the Wiktionary dictionary."), ex);
         }
 
         try
         {
-            var lookup = Parse(json, lang, out var lemma);
+            var lookup = Parse(json, lang, out var lemma, target);
             return (lookup, lemma);
         }
         catch (JsonException ex)
         {
-            throw new TranslationException("The Wiktionary dictionary returned an unexpected response.", ex);
+            throw new TranslationException(L.T("The Wiktionary dictionary returned an unexpected response."), ex);
         }
     }
 
-    /// <param name="lemma">For an inflected Hebrew form without its own glosses: the base word to look up instead.</param>
-    public static ProviderLookup? Parse(string json, Lang lang, out string? lemma)
+    /// <param name="lemma">For an inflected form without its own glosses: the base word to look up instead.</param>
+    /// <param name="target">For English entries: the language of the translations to keep (Hebrew if not given).</param>
+    public static ProviderLookup? Parse(string json, Lang lang, out string? lemma, Lang? target = null)
     {
         lemma = null;
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        var code = lang.IsoCode();
+        var code = lang.WikiId;
         var entries = JsonUtil.Objects(root, "entries")
             .Where(e => JsonUtil.Object(e, "language") is { } l && JsonUtil.Str(l, "code") == code)
             .ToList();
@@ -135,10 +141,10 @@ public sealed class FreeDictionaryClient
         }
 
         var url = JsonUtil.Object(root, "source") is { } source ? JsonUtil.Str(source, "url") : null;
-        return lang == Lang.Hebrew ? ParseHebrew(entries, url, out lemma) : ParseEnglish(entries, url);
+        return lang == Lang.English ? ParseEnglish(entries, url, target ?? Lang.Hebrew) : ParseForeign(entries, url, lang, out lemma);
     }
 
-    private static ProviderLookup ParseHebrew(List<JsonElement> entries, string? url, out string? lemma)
+    private static ProviderLookup ParseForeign(List<JsonElement> entries, string? url, Lang lang, out string? lemma)
     {
         lemma = null;
         var dictionary = new List<DictionaryGroup>();
@@ -151,7 +157,7 @@ public sealed class FreeDictionaryClient
             var glosses = new List<string>();
             foreach (var sense in JsonUtil.Objects(entry, "senses"))
             {
-                var found = ExtractGlosses(JsonUtil.Str(sense, "definition") ?? "", glosses);
+                var found = ExtractGlosses(JsonUtil.Str(sense, "definition") ?? "", glosses, lang);
                 lemma ??= found;
             }
 
@@ -187,7 +193,7 @@ public sealed class FreeDictionaryClient
         };
     }
 
-    private static ProviderLookup ParseEnglish(List<JsonElement> entries, string? url)
+    private static ProviderLookup ParseEnglish(List<JsonElement> entries, string? url, Lang target)
     {
         var dictionary = new List<DictionaryGroup>();
         var synonyms = new List<WordGroup>();
@@ -207,8 +213,8 @@ public sealed class FreeDictionaryClient
                 {
                     var word = JsonUtil.Str(t, "word");
                     if (word != null
-                        && JsonUtil.Object(t, "language") is { } l && JsonUtil.Str(l, "code") == "he"
-                        && word.Any(TextUtil.IsHebrewLetter)
+                        && JsonUtil.Object(t, "language") is { } l && JsonUtil.Str(l, "code") == target.WikiId
+                        && (target.Script == Script.Latin || HasForeignLetter(word, target))
                         && seen.Add(TextUtil.ComparisonKey(word)))
                     {
                         terms.Add(new DictionaryTerm(word, meaning == null ? Array.Empty<string>() : new[] { meaning }, 0));
@@ -255,43 +261,66 @@ public sealed class FreeDictionaryClient
     }
 
     /// <summary>Adds the English glosses of one Hebrew sense; returns the base word of a form-of definition.</summary>
-    internal static string? ExtractGlosses(string definition, List<string> glosses)
+    internal static string? ExtractGlosses(string definition, List<string> glosses) => ExtractGlosses(definition, glosses, Lang.Hebrew);
+
+    /// <summary>Adds the English glosses of one sense of a non-English word; returns the base word of a form-of definition.</summary>
+    internal static string? ExtractGlosses(string definition, List<string> glosses, Lang lang)
     {
         var def = definition.Trim();
-        var formOf = FormOf.Match(def);
-        if (formOf.Success)
+        var formOf = FindFormOf(def, lang);
+        if (formOf != null)
         {
             // "First-person singular past (suffix conjugation) of הָלַךְ (halákh): (I) went, was going, etc."
             var colon = def.IndexOf(':', formOf.Index);
             if (colon >= 0)
             {
-                AddGlosses(def[(colon + 1)..], glosses);
+                AddGlosses(def[(colon + 1)..], glosses, lang);
             }
             else if (Quoted.Match(def) is { Success: true } quoted)
             {
                 // "defective spelling of סיפר (“to tell”)."
-                AddGlosses(quoted.Groups[1].Value, glosses);
+                AddGlosses(quoted.Groups[1].Value, glosses, lang);
             }
 
-            return TextUtil.StripNiqqud(formOf.Groups["lemma"].Value);
+            var lemma = formOf.Groups["lemma"].Value;
+            return lang == Lang.Hebrew ? TextUtil.StripNiqqud(lemma) : lemma;
         }
 
-        if (!def.Any(TextUtil.IsHebrewLetter))
+        if (!HasForeignLetter(def, lang))
         {
-            AddGlosses(def, glosses);
+            AddGlosses(def, glosses, lang);
         }
 
         return null;
     }
 
-    private static void AddGlosses(string text, List<string> glosses)
+    /// <summary>"... of &lt;word&gt;" where the word is in the language's own script, or follows a form name ("plural of casa").</summary>
+    private static Match? FindFormOf(string def, Lang lang)
+    {
+        foreach (Match m in FormOf.Matches(def))
+        {
+            var lemma = m.Groups["lemma"].Value;
+            if (lang.Script != Script.Latin ? HasForeignLetter(lemma, lang) : FormWord.IsMatch(def[..m.Index]))
+            {
+                return m;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Letters of a non-Latin language's script (kanji count for Japanese).</summary>
+    private static bool HasForeignLetter(string text, Lang lang) =>
+        lang.Script != Script.Latin && text.Any(c => char.IsLetter(c) && lang.Writes(ScriptDetector.Of(c)));
+
+    private static void AddGlosses(string text, List<string> glosses, Lang lang)
     {
         // "(uncountable, formal) well-being, welfare" -> "well-being", "welfare".
         var plain = Parens.Replace(Parens.Replace(text, ""), "").Replace("etc.", "");
         foreach (var part in plain.Split(',', ';'))
         {
             var gloss = part.Trim().Trim('.', ':', ' ');
-            if (gloss.Length > 0 && TextUtil.WordCount(gloss) <= 5 && !gloss.Any(TextUtil.IsHebrewLetter))
+            if (gloss.Length > 0 && TextUtil.WordCount(gloss) <= 5 && !HasForeignLetter(gloss, lang))
             {
                 glosses.Add(gloss);
             }

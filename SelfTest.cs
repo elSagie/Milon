@@ -89,6 +89,156 @@ internal static class SelfTest
         }
     }
 
+    /// <summary>A phrase in each full-support language, for the glyph check.</summary>
+    private static readonly (string Code, string Sample)[] ScriptSamples =
+    {
+        ("en", "Hello world"), ("zh-CN", "你好世界，快乐的书"), ("hi", "नमस्ते दुनिया, खुश"), ("es", "¿Dónde está? Señor"),
+        ("ar", "مرحبا بالعالم سعيد"), ("fr", "Ça va, l'été œuvre"), ("bn", "হ্যালো বিশ্ব খুশি"), ("pt", "Olá, ação não"),
+        ("ru", "Привет мир, счастливый"), ("id", "Halo dunia, bahagia"), ("ur", "ہیلو دنیا خوش"), ("de", "Größe, glücklich"),
+        ("ja", "こんにちは世界、幸せ"), ("mr", "नमस्कार जग, आनंदी"), ("te", "హలో ప్రపంచం సంతోషం"), ("tr", "Merhaba dünya, ğışİ"),
+        ("ta", "வணக்கம் உலகம் மகிழ்ச்சி"), ("vi", "Xin chào thế giới, hạnh phúc"), ("ko", "안녕하세요 세계, 행복한"), ("it", "Città, felicità"),
+        ("he", "שָׁלוֹם עוֹלָם, שָׂמֵחַ"),
+    };
+
+    /// <summary>Popups and the Settings window in some UI languages: right-to-left, long words, other scripts.</summary>
+    private static IReadOnlyList<string> RenderLanguagePopups(string? snapshotFolder)
+    {
+        var lines = new List<string>();
+        var rates = CurrencyService.ParseOpenErApi("""{"result":"success","time_last_update_unix":1765065601,"rates":{"USD":1,"ILS":3.7,"EUR":0.92}}""");
+        rates.FetchedUtc = DateTime.UtcNow;
+        var currency = new CurrencyService(new System.Net.Http.HttpClient(), Path.Combine(Path.GetTempPath(), "milon-selftest-rates.json")) { Current = rates };
+        using var http = new System.Net.Http.HttpClient();
+        try
+        {
+            foreach (var lang in L.Available)
+            {
+                var ui = lang.Code;
+                var (my, other, sample) = ui switch
+                {
+                    "ar" => ("ar", "en", SampleArabic()),
+                    "de" => ("de", "ja", SampleJapanese()),
+                    "ja" => ("ja", "en", SampleJapanese()),
+                    "hi" => ("hi", "he", SampleHindi()),
+                    "en" => ("en", "he", SampleTranslate()),
+                    _ => (ui, "en", SampleTranslate()),
+                };
+                L.Use(ui);
+                var settings = new AppSettings { MyLanguage = my, OtherLanguage = other, UiLanguage = ui };
+                var popup = new PopupWindow(
+                    new TranslationService(http, () => settings), new ConverterEngine(currency), () => settings, () => { }, (_, _, _) => { }, null);
+                try
+                {
+                    lines.AddRange(popup.RenderLanguageSnapshots($"ui-{ui}", sample, snapshotFolder));
+                }
+                finally
+                {
+                    popup.ForceClose();
+                }
+
+                var window = new SettingsWindow(settings, @"C:\Users\you\AppData\Roaming\Milon\settings.json", null);
+                try
+                {
+                    var root = (System.Windows.Controls.ScrollViewer)window.Content;
+                    root.MaxHeight = double.PositiveInfinity;
+                    root.Measure(new System.Windows.Size(window.Width, double.PositiveInfinity));
+                    root.Arrange(new System.Windows.Rect(0, 0, window.Width, root.DesiredSize.Height));
+                    root.UpdateLayout();
+                    var problems = LayoutCheck.OutOfBounds(root);
+                    if (problems.Count > 0)
+                    {
+                        lines.Add($"LAYOUT ui-{ui}/settings: {string.Join("; ", problems.Take(3))}");
+                    }
+
+                    if (snapshotFolder != null)
+                    {
+                        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                            (int)Math.Ceiling(root.ActualWidth), (int)Math.Ceiling(root.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                        var visual = new System.Windows.Media.DrawingVisual();
+                        using (var dc = visual.RenderOpen())
+                        {
+                            dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new System.Windows.Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                            dc.DrawRectangle(new System.Windows.Media.VisualBrush(root), null, new System.Windows.Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                        }
+
+                        bitmap.Render(visual);
+                        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                        Directory.CreateDirectory(snapshotFolder);
+                        using var stream = File.Create(Path.Combine(snapshotFolder, $"ui-{ui}-settings.png"));
+                        encoder.Save(stream);
+                    }
+
+                    lines.Add($"ui-{ui}/settings: {root.ActualWidth:0}x{root.ActualHeight:0}");
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+        }
+        finally
+        {
+            L.Use("en");
+        }
+
+        return lines;
+    }
+
+    private static LookupResult SampleJapanese()
+    {
+        var r = new LookupResult
+        {
+            Mode = LookupMode.Translate,
+            Query = "幸せ",
+            Source = Lang.Japanese,
+            Target = Lang.English,
+            Translation = "happiness",
+            SourceTransliteration = "Shiawase",
+            IsShortText = true,
+            Dictionary = new[] { new DictionaryGroup("noun", "幸せ", new[] { new DictionaryTerm("happiness", new[] { "幸せ", "幸福", "幸い" }, 0.5), new DictionaryTerm("good fortune", new[] { "幸運" }, 0.1) }) },
+        };
+        r.SourceSynonyms = new[] { new WordGroup("noun", new[] { "幸福", "幸い", "喜び" }) };
+        r.Sources.Add(SourceNames.Google);
+        return r;
+    }
+
+    private static LookupResult SampleArabic()
+    {
+        var r = new LookupResult
+        {
+            Mode = LookupMode.Translate,
+            Query = "happy",
+            Source = Lang.English,
+            Target = Lang.Find("ar")!,
+            Translation = "سعيد",
+            TargetTransliteration = "saeid",
+            IsShortText = true,
+            Dictionary = new[] { new DictionaryGroup("adjective", "happy", new[] { new DictionaryTerm("سعيد", new[] { "happy", "glad" }, 0.5), new DictionaryTerm("مسرور", new[] { "pleased", "happy" }, 0.2) }) },
+        };
+        r.SourceSynonyms = new[] { new WordGroup("adjective", new[] { "cheerful", "glad", "joyful" }) };
+        r.TargetSynonymsFor = "سعيد";
+        r.TargetSynonyms = new[] { new WordGroup("adjective", new[] { "مسرور", "فرح", "مبتهج" }) };
+        r.Sources.Add(SourceNames.Google);
+        return r;
+    }
+
+    private static LookupResult SampleHindi()
+    {
+        var r = new LookupResult
+        {
+            Mode = LookupMode.Translate,
+            Query = "खुश",
+            Source = Lang.Find("hi")!,
+            Target = Lang.Hebrew,
+            Translation = "שמח",
+            SourceTransliteration = "khush",
+            IsShortText = true,
+        };
+        r.SourceSynonyms = new[] { new WordGroup("adjective", new[] { "प्रसन्न", "आनंदित", "प्रफुल्लित" }) };
+        r.Sources.Add(SourceNames.Google);
+        return r;
+    }
+
     private static LookupResult SampleTranslate()
     {
         var r = new LookupResult
@@ -98,7 +248,7 @@ internal static class SelfTest
             Source = Lang.English,
             Target = Lang.Hebrew,
             Translation = "שמח",
-            Transliteration = "sameach",
+            TargetTransliteration = "sameach",
             IsShortText = true,
             Dictionary = new[]
             {
@@ -206,10 +356,46 @@ internal static class SelfTest
 
         Try("language detection", () =>
         {
-            Check("detect Hebrew", LanguageDetector.Detect("שלום עולם") == Lang.Hebrew);
-            Check("detect English", LanguageDetector.Detect("hello world") == Lang.English);
-            Check("detect mixed (mostly Hebrew)", LanguageDetector.Detect("שלום עולם hi") == Lang.Hebrew);
-            Check("detect no letters", LanguageDetector.Detect("123") == Lang.English);
+            (Lang, Lang) Dir(string text, string my = "he", string other = "en") => DirectionResolver.Resolve(text, Lang.Find(my)!, Lang.Find(other)!);
+            var he = Lang.Hebrew;
+            var en = Lang.English;
+            var auto = Lang.Auto;
+
+            // Hebrew ⇄ English behaves as before 2.0.
+            Check("detect Hebrew", Dir("שלום עולם") == (he, en));
+            Check("detect English", Dir("hello world") == (en, he));
+            Check("detect mixed (mostly Hebrew)", Dir("שלום עולם hi") == (he, en));
+            Check("detect no letters", Dir("123") == (en, he));
+            Check("English sentence stays English", Dir("the cat is on the table") == (en, he));
+
+            // A third language goes to My language; known when only one language uses the script.
+            Check("Japanese (kana)", Dir("こんにちは") == (Lang.Japanese, he));
+            Check("Korean", Dir("안녕하세요") == (Lang.Find("ko")!, he));
+            Check("Tamil", Dir("வணக்கம்") == (Lang.Find("ta")!, he));
+            Check("Cyrillic is detected by Google", Dir("Привет, как дела?") == (auto, he));
+            Check("Spanish text, Hebrew ⇄ English pair: detected by Google", Dir("¿Dónde está el baño?") == (auto, he));
+
+            // Two languages with one script: small profiles decide, otherwise Google detects.
+            Check("es/en: Spanish", Dir("¿Dónde está el baño?", "es", "en") == (Lang.Find("es")!, en));
+            Check("es/en: English", Dir("Where is the bathroom?", "es", "en") == (en, Lang.Find("es")!));
+            Check("es/en: ambiguous word", Dir("casa", "es", "en") == (auto, Lang.Find("es")!));
+            Check("en/fr: French", Dir("c'est la vie et je ne sais pas", "en", "fr") == (Lang.Find("fr")!, en));
+            Check("en/de: German", Dir("Das ist nicht gut für mich", "en", "de") == (Lang.Find("de")!, en));
+            Check("hi/mr: Marathi", Dir("मी घरी आहे आणि", "hi", "mr") == (Lang.Find("mr")!, Lang.Find("hi")!));
+            Check("hi/mr: Hindi", Dir("मैं घर पर हूँ और यह है", "hi", "mr") == (Lang.Find("hi")!, Lang.Find("mr")!));
+            Check("ar/ur: Urdu", Dir("یہ میری کتاب ہے", "ar", "ur") == (Lang.Find("ur")!, Lang.Find("ar")!));
+            Check("ar/ur: Arabic", Dir("هذا كتابي في المكتبة", "ar", "ur") == (Lang.Find("ar")!, Lang.Find("ur")!));
+            Check("zh/ja: kana is Japanese", Dir("これは本です", "zh-CN", "ja") == (Lang.Japanese, Lang.Find("zh-CN")!));
+            Check("zh/ja: simplified Chinese", Dir("这是我们的书", "zh-CN", "ja") == (Lang.Find("zh-CN")!, Lang.Japanese));
+
+            Check("language codes", Lang.Find("iw") == he && Lang.Find("he-IL") == he && Lang.Find("zh-Hans")?.Code == "zh-CN"
+                && Lang.Find("pt-BR")?.Code == "pt" && Lang.Find("nb")?.Code == "no" && Lang.Find("xx") == null && he.GoogleCode() == "iw");
+            Check("21 fully supported languages", Lang.FullySupported.Count == 21 && Lang.All.Count > 120,
+                $"{Lang.FullySupported.Count} of {Lang.All.Count}");
+            Check("full-support languages have distinct scripts or profiles", Lang.FullySupported.All(l =>
+                Lang.All.Count(o => o.Writes(l.Script)) == 1 || LanguageProfiles.Score(l.NativeName + " x", l.Code) >= 0));
+            Check("script of every full-support native name", Lang.FullySupported.All(l => ScriptDetector.Dominant(l.NativeName) is { } s && l.Writes(s)),
+                string.Join(", ", Lang.FullySupported.Where(l => ScriptDetector.Dominant(l.NativeName) is not { } s || !l.Writes(s)).Select(l => l.Code)));
         });
 
         Try("text cleanup", () =>
@@ -247,6 +433,30 @@ internal static class SelfTest
             Check("settings round-trip", back != null && back.TranslateHotkey == "Alt+F9" && !back.MouseTriggersEnabled
                 && back.PopupFontSize == 16 && back.Theme == "Dark");
             Check("old settings default to System theme", SettingsStore.Deserialize("""{"TranslateHotkey":"Ctrl+F10"}""")?.Theme == "System");
+        });
+
+        Try("language settings", () =>
+        {
+            var legacy = SettingsStore.Deserialize("""{"TranslateHotkey":"Ctrl+F10"}""")!;
+            Check("settings from 1.x: Hebrew ⇄ English, English UI", legacy.My == Lang.Hebrew && legacy.Other == Lang.English && legacy.UiCode == "en");
+            var fresh = AppSettings.CreateNew();
+            Check("new install: My language from Windows, UI follows it", fresh.UiLanguage == "" && fresh.My != fresh.Other && fresh.UiCode == fresh.My.Code,
+                $"{fresh.My.Code} → {fresh.Other.Code}");
+            var s = new AppSettings { MyLanguage = "es", OtherLanguage = "ja", UiLanguage = "" };
+            var back = SettingsStore.Deserialize(SettingsStore.Serialize(s))!;
+            Check("language round-trip", back.My.Code == "es" && back.Other == Lang.Japanese && back.UiCode == "es");
+            Check("same or unknown languages are fixed", new AppSettings { MyLanguage = "en", OtherLanguage = "en" }.Other == Lang.Hebrew
+                && new AppSettings { MyLanguage = "xx" }.My == Lang.Hebrew);
+        });
+
+        Try("long text limits", () =>
+        {
+            var chinese = TextUtil.Clean(new string('书', 1400));
+            Check("Chinese text fits Google's URL", Uri.EscapeDataString(chinese).Length <= TextUtil.MaxEncodedChars && chinese.Length >= 900,
+                $"{chinese.Length} chars, {Uri.EscapeDataString(chinese).Length} encoded");
+            var hebrew = TextUtil.Clean(new string('ש', 1400));
+            Check("Hebrew limit unchanged", hebrew.Length == 1400);
+            Check("Chinese sentence isn't short (no spaces)", TextUtil.IsShort("书") && !TextUtil.IsShort("我今天在图书馆里读了一本书"));
         });
 
         Try("theme", () =>
@@ -327,7 +537,42 @@ internal static class SelfTest
             Check("gloss: form-of gives the base word", Glosses("to-infinitive of הָלַךְ (halákh).", out var l3) == "" && l3 == "הלך");
             Check("gloss: quoted meaning", Glosses("defective spelling of סיפר (“to tell”).", out var l4) == "to tell" && l4 == "סיפר");
             Check("URL", FreeDictionaryClient.BuildUrl("happy", Lang.English) == "https://freedictionaryapi.com/api/v1/entries/en/happy?translations=true"
-                && FreeDictionaryClient.BuildUrl("שמח", Lang.Hebrew).StartsWith("https://freedictionaryapi.com/api/v1/entries/he/%D7%A9"));
+                && FreeDictionaryClient.BuildUrl("שמח", Lang.Hebrew).StartsWith("https://freedictionaryapi.com/api/v1/entries/he/%D7%A9")
+                && FreeDictionaryClient.BuildUrl("书", Lang.Find("zh-CN")!).StartsWith("https://freedictionaryapi.com/api/v1/entries/zh/"));
+
+            // Other languages work like Hebrew: English glosses, form-of lemmas.
+            var es = Lang.Find("es")!;
+            var feliz = FreeDictionaryClient.Parse("""
+                {"word":"feliz","entries":[{"language":{"code":"es","name":"Spanish"},"partOfSpeech":"adjective",
+                  "senses":[{"definition":"happy, glad"},{"definition":"lucky"}]}],"source":{"url":"https://en.wiktionary.org/wiki/feliz"}}
+                """, es, out var noFelizLemma);
+            Check("Spanish: English glosses are the translation", feliz?.Translation == "happy" && noFelizLemma == null
+                && string.Join(",", feliz.Dictionary[0].Terms.Select(t => t.Word)) == "happy,glad,lucky", feliz?.Translation);
+            var casas = FreeDictionaryClient.Parse("""
+                {"word":"casas","entries":[{"language":{"code":"es"},"partOfSpeech":"noun","senses":[{"definition":"plural of casa"}]}]}
+                """, es, out var casaLemma);
+            Check("Spanish: plural gives the base word", casaLemma == "casa" && casas?.Translation == "", casaLemma);
+            string ForeignGlosses(string definition, Lang lang, out string? lemma)
+            {
+                var list = new List<string>();
+                lemma = FreeDictionaryClient.ExtractGlosses(definition, list, lang);
+                return string.Join(",", list);
+            }
+
+            Check("gloss: 'a type of bird' is a meaning, not a form", ForeignGlosses("a type of bird", es, out var l5) == "a type of bird" && l5 == null);
+            Check("gloss: Russian form-of", ForeignGlosses("genitive singular of дом", Lang.Find("ru")!, out var l6) == "" && l6 == "дом", l6);
+            var fr = FreeDictionaryClient.Parse(SampleWiktionaryEnglishJson, Lang.English, out _, Lang.Find("fr"));
+            Check("English: translations into the target language", fr?.Translation == "heureux" && fr.Dictionary[0].Terms.Count == 1, fr?.Translation);
+        });
+
+        Try("Azure language support", () =>
+        {
+            Check("dictionary only with English", AzureTranslatorClient.HasDictionary(Lang.English, Lang.Hebrew)
+                && AzureTranslatorClient.HasDictionary(Lang.Find("zh-CN")!, Lang.English)
+                && !AzureTranslatorClient.HasDictionary(Lang.Find("es")!, Lang.Hebrew)
+                && !AzureTranslatorClient.HasDictionary(Lang.Auto, Lang.English));
+            Check("Azure codes", Lang.Find("zh-CN")!.AzureId == "zh-Hans" && Lang.Hebrew.AzureId == "he" && Lang.Find("no")!.AzureId == "nb");
+            Check("detected language", AzureTranslatorClient.ParseDetectedLanguage("""[{"detectedLanguage":{"language":"es","score":1.0},"translations":[{"text":"שמח","to":"he"}]}]""") == "es");
         });
 
         Try("MyMemory parsing", () =>
@@ -335,6 +580,8 @@ internal static class SelfTest
             Check("translation, added period removed", MyMemoryClient.Parse("""{"responseData":{"translatedText":"Happy.","match":0.99},"quotaFinished":false,"responseStatus":200}""", "שמח") == "Happy");
             Check("period kept for sentences", MyMemoryClient.Parse("""{"responseData":{"translatedText":"I am here."},"responseStatus":200}""", "אני כאן.") == "I am here.");
             Check("HTML entities decoded", MyMemoryClient.Parse("""{"responseData":{"translatedText":"it&#39;s fine"},"responseStatus":"200"}""", "x") == "it's fine");
+            Check("detected language (auto-detect)", MyMemoryClient.ParseDetectedLanguage("""{"responseData":{"translatedText":"מאושר","detectedLanguage":"ru"},"responseStatus":200}""") == "ru"
+                && MyMemoryClient.BuildUrl("x", Lang.Auto, Lang.Hebrew, null).Contains("langpair=Autodetect|he"));
 
             var quota = false;
             try
@@ -460,7 +707,7 @@ internal static class SelfTest
 
             var he = service.LookupAsync("שמח", LookupMode.Translate, CancellationToken.None).GetAwaiter().GetResult();
             Check("Hebrew word translated by Wiktionary", he.Translation == "happy" && he.Sources.Contains(SourceNames.Wiktionary)
-                && !he.Sources.Contains(SourceNames.Google) && he.WiktionaryUrl != null && he.Transliteration == "saméakh",
+                && !he.Sources.Contains(SourceNames.Google) && he.WiktionaryUrl != null && he.SourceTransliteration == "saméakh",
                 $"\"{he.Translation}\" via {string.Join(", ", he.Sources)}");
             Check("no rate-limit note (the footer names the source)", !he.Notes.Any(n => n.Contains("limiting requests")), string.Join(" ", he.Notes));
             Check("Google cools down after refusing", service.GoogleCoolingDown && googleCalls == 1, $"{googleCalls} Google call(s)");
@@ -489,6 +736,68 @@ internal static class SelfTest
             }
 
             Check("clear error when every source fails", error != null && error.Contains("backup sources"), error);
+        });
+
+        Try("pairs without English", () =>
+        {
+            var urls = new List<string>();
+            using var handler = new FakeHandler(request =>
+            {
+                var url = Uri.UnescapeDataString(request.RequestUri!.AbsoluteUri);
+                lock (urls)
+                {
+                    urls.Add(url);
+                }
+
+                if (!url.Contains("translate.googleapis.com"))
+                {
+                    return (System.Net.HttpStatusCode.OK, "[]");
+                }
+
+                // Like the real service: X→Hebrew has no dictionary data, X→English has back-translations.
+                if (url.Contains("sl=es&tl=iw"))
+                {
+                    return (System.Net.HttpStatusCode.OK, """{"sentences":[{"trans":"שמח","orig":"feliz"}],"src":"es"}""");
+                }
+
+                if (url.Contains("sl=es&tl=en"))
+                {
+                    return (System.Net.HttpStatusCode.OK, """
+                        {"sentences":[{"trans":"happy","orig":"feliz"}],"src":"es",
+                         "dict":[{"pos":"adjective","entry":[{"word":"happy","reverse_translation":["feliz","contento","alegre"]},
+                                                             {"word":"glad","reverse_translation":["contento","alegre"]}]}]}
+                        """);
+                }
+
+                if (url.Contains("sl=auto&tl=es"))
+                {
+                    return (System.Net.HttpStatusCode.OK, """{"sentences":[{"trans":"casa","orig":"casa"}],"src":"es"}""");
+                }
+
+                return (System.Net.HttpStatusCode.OK, """{"sentences":[{"trans":"?"}]}""");
+            });
+            using var fakeHttp = new System.Net.Http.HttpClient(handler);
+
+            int Google() => urls.Count(u => u.Contains("translate.googleapis.com"));
+
+            var heEs = new TranslationService(fakeHttp, () => new AppSettings { MyLanguage = "he", OtherLanguage = "es" });
+            var r = heEs.LookupAsync("feliz", LookupMode.Translate, CancellationToken.None).GetAwaiter().GetResult();
+            Check("es → he: translated into My language", r.Source.Code == "es" && r.Target == Lang.Hebrew && r.Translation == "שמח");
+            Check("es → he: synonyms from one extra lookup into English (P1)", Google() == 2
+                && r.SourceSynonyms.SelectMany(g => g.Words).SequenceEqual(new[] { "contento", "alegre" }) && r.TargetSynonymsFor == null,
+                $"{Google()} Google call(s), synonyms: {string.Join(",", r.SourceSynonyms.SelectMany(g => g.Words))}");
+            Check("es → he: no English thesaurus calls", !urls.Any(u => u.Contains("datamuse")));
+
+            urls.Clear();
+            var esEn = new TranslationService(fakeHttp, () => new AppSettings { MyLanguage = "es", OtherLanguage = "en" });
+            var casa = esEn.LookupAsync("casa", LookupMode.Translate, CancellationToken.None).GetAwaiter().GetResult();
+            Check("unclear word: Google detects it; My language goes to the other language (P2)",
+                casa.Source.Code == "es" && casa.Target == Lang.English && casa.Translation == "happy" && urls.Count(u => u.Contains("translate.googleapis.com") && u.Contains("q=casa")) == 2,
+                $"{casa.Source}→{casa.Target} \"{casa.Translation}\", {Google()} Google call(s)");
+
+            urls.Clear();
+            var forced = heEs.LookupAsync("feliz", LookupMode.Translate, CancellationToken.None, to: Lang.English).GetAwaiter().GetResult();
+            Check("target chosen in the popup", forced.Target == Lang.English && forced.Translation == "happy");
         });
 
         Try("quantity parsing", () =>
@@ -626,6 +935,77 @@ internal static class SelfTest
             }
         });
 
+        Try("script fonts", () =>
+        {
+            foreach (var style in Enum.GetValues<PopupStyle>())
+            {
+                var skin = Skin.Get(style, false);
+                var failed = new List<string>();
+                foreach (var (code, sample) in ScriptSamples)
+                {
+                    var lang = Lang.Find(code)!;
+                    var missing = GlyphCheck.MissingGlyphs(sample, skin.FontFor(lang), skin.HeadWeight,
+                        lang.RightToLeft ? System.Windows.FlowDirection.RightToLeft : System.Windows.FlowDirection.LeftToRight);
+                    if (missing > 0)
+                    {
+                        failed.Add($"{code}: {missing} box(es) in {skin.FontFor(lang).Source}");
+                    }
+                }
+
+                Check($"no missing glyphs in the 21 full-support languages: {style}", failed.Count == 0, string.Join("; ", failed));
+            }
+        });
+
+        Try("UI strings", () =>
+        {
+            var catalog = L.Table("en");
+            Check("English string catalog", catalog is { Count: > 200 }, catalog?.Count.ToString());
+            if (catalog == null)
+            {
+                return;
+            }
+
+            static string Placeholders(string s) =>
+                string.Join(",", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d+\}").Select(m => m.Value).Order());
+
+            foreach (var code in L.ResourceCodes().Order())
+            {
+                var table = L.Table(code) ?? new Dictionary<string, string>();
+                var missing = catalog.Keys.Where(k => !table.TryGetValue(k, out var v) || string.IsNullOrWhiteSpace(v)).ToList();
+                var broken = catalog.Keys.Where(k => table.TryGetValue(k, out var v) && v.Length > 0 && Placeholders(v) != Placeholders(k)).ToList();
+                Check($"UI strings complete: {code}", Lang.Find(code) != null && missing.Count == 0 && broken.Count == 0,
+                    $"{missing.Count} missing, {broken.Count} with wrong placeholders" + (missing.Count + broken.Count == 0 ? "" : $": {string.Join(" | ", missing.Concat(broken).Take(3))}"));
+            }
+
+            Check("a UI translation for every full-support language", Lang.FullySupported.All(l => L.Available.Contains(l)),
+                string.Join(", ", Lang.FullySupported.Where(l => !L.Available.Contains(l)).Select(l => l.Code)));
+            L.Use("he");
+            var hebrew = L.T("Translate");
+            var rtl = L.IsRtl;
+            L.Use("xx");
+            Check("switch UI language", hebrew != "Translate" && rtl && L.Language == Lang.English && L.T("Translate") == "Translate", hebrew);
+            Check("labels in the language of the words", L.In(Lang.Hebrew, "also:") == "גם:" && L.In(Lang.English, "also:") == "also:", L.In(Lang.Hebrew, "also:"));
+        });
+
+        Try("UI languages rendering", () =>
+        {
+            var rendered = RenderLanguagePopups(snapshotFolder);
+            foreach (var line in rendered.Where(l => l.StartsWith("LAYOUT ", StringComparison.Ordinal)))
+            {
+                Check("layout fits", false, line["LAYOUT ".Length..]);
+            }
+
+            var sizes = rendered.Where(l => !l.StartsWith("LAYOUT ", StringComparison.Ordinal)).ToList();
+            var bad = sizes.Where(line =>
+            {
+                var size = line[(line.LastIndexOf(' ') + 1)..].Split('x');
+                return !(double.TryParse(size[0], out var w) && double.TryParse(size[1], out var h) && w >= 519 && w <= 561 && h > 120 && h < 2000);
+            }).ToList();
+            Check($"rendered {L.Available.Count} UI languages (popup x 2 styles x 3 views + settings), nothing cut off",
+                bad.Count == 0 && sizes.Count == L.Available.Count * 7 && rendered.Count == sizes.Count,
+                $"{sizes.Count} renders" + (bad.Count == 0 ? "" : $", wrong size: {string.Join(" | ", bad.Take(3))}"));
+        });
+
         if (!offline)
         {
             Write("--- online checks (exchange rates) ---");
@@ -666,6 +1046,30 @@ internal static class SelfTest
             Online("Good morning, how are you today?", LookupMode.Translate, r => r.Translation.Any(TextUtil.IsHebrewLetter));
             Online("happy", LookupMode.Thesaurus, r => r.SourceSynonyms.Count > 0);
             Online("שמח", LookupMode.Thesaurus, r => r.SourceSynonyms.Count > 0);
+
+            Write("--- online checks (other languages) ---");
+            void Pair(string my, string other, string text, Func<LookupResult, bool> ok)
+            {
+                Try($"online {text}", () =>
+                {
+                    var settings = new AppSettings { MyLanguage = my, OtherLanguage = other };
+                    var pairService = new TranslationService(http, () => settings);
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var r = pairService.LookupAsync(text, LookupMode.Translate, cts.Token).GetAwaiter().GetResult();
+                    var synonyms = string.Join(", ", r.SourceSynonyms.SelectMany(g => g.Words).Take(5));
+                    Check($"online {my}/{other} '{text}'", ok(r),
+                        $"{r.Source}->{r.Target} \"{r.Translation}\" in {watch.ElapsedMilliseconds} ms | dict groups {r.Dictionary.Count} | syn [{synonyms}]"
+                        + (r.SourceTransliteration == null ? "" : $" | {r.SourceTransliteration}") + $" | via {string.Join(", ", r.Sources)}");
+                });
+            }
+
+            Pair("he", "es", "feliz", r => r.Source.Code == "es" && r.Target == Lang.Hebrew && r.Translation.Any(TextUtil.IsHebrewLetter));
+            Pair("en", "ja", "幸せ", r => r.Source == Lang.Japanese && r.Translation.Any(char.IsAsciiLetter));
+            Pair("he", "en", "счастливый", r => r.Source.Code == "ru" && r.Translation.Any(TextUtil.IsHebrewLetter));
+            Pair("hi", "en", "happy", r => r.Target.Code == "hi" && TextUtil.HasLetterOf(r.Translation, Script.Devanagari));
+            Pair("es", "en", "¿Dónde está la biblioteca?", r => r.Source.Code == "es" && r.Target == Lang.English && r.Translation.Any(char.IsAsciiLetter));
+            Pair("ar", "en", "سعيد", r => r.Source.Code == "ar" && r.Target == Lang.English && (r.SourceSynonyms.Count > 0 || r.Dictionary.Count > 0));
 
             Write("--- online checks (backup sources) ---");
             Try("online Wiktionary", () =>

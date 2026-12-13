@@ -66,6 +66,13 @@ public enum MouseTriggerButton
 
 public sealed class AppSettings
 {
+    // Babylon-style language pair: text in My language is translated to the Other language, anything else to My language.
+    // The defaults keep settings from before 2.0 (Hebrew ⇄ English, English UI); new installs use CreateNew().
+    public string MyLanguage { get; set; } = "he";
+    public string OtherLanguage { get; set; } = "en";
+    /// <summary>UI language code; empty = the same as My language (English when it has no UI translation).</summary>
+    public string UiLanguage { get; set; } = "en";
+
     // An empty string disables a shortcut.
     public string TranslateHotkey { get; set; } = "Ctrl+F10";
     public string ThesaurusHotkey { get; set; } = "Ctrl+F11";
@@ -112,6 +119,30 @@ public sealed class AppSettings
     [JsonIgnore]
     public bool HasAzureKey => !string.IsNullOrWhiteSpace(AzureTranslatorKeyEncrypted);
 
+    [JsonIgnore]
+    public Lang My => Lang.Find(MyLanguage) is { IsAuto: false } lang ? lang : Lang.Hebrew;
+
+    [JsonIgnore]
+    public Lang Other => Lang.Find(OtherLanguage) is { IsAuto: false } lang && lang != My
+        ? lang
+        : My == Lang.English ? Lang.Hebrew : Lang.English;
+
+    /// <summary>The UI language code to load (English when there is no translation for it).</summary>
+    [JsonIgnore]
+    public string UiCode => string.IsNullOrWhiteSpace(UiLanguage) ? My.Code : UiLanguage.Trim();
+
+    /// <summary>Defaults for a new install: My language is the Windows display language (English if unknown).</summary>
+    public static AppSettings CreateNew()
+    {
+        var my = Lang.FromCulture(System.Globalization.CultureInfo.CurrentUICulture) is { IsAuto: false } lang ? lang : Lang.English;
+        return new AppSettings
+        {
+            MyLanguage = my.Code,
+            OtherLanguage = (my == Lang.English ? Lang.Hebrew : Lang.English).Code,
+            UiLanguage = "",
+        };
+    }
+
     public AppSettings Clone()
     {
         var copy = (AppSettings)MemberwiseClone();
@@ -141,7 +172,7 @@ public sealed class SettingsStore
         {
             if (File.Exists(FilePath))
             {
-                return Deserialize(File.ReadAllText(FilePath)) ?? new AppSettings();
+                return Deserialize(File.ReadAllText(FilePath)) ?? AppSettings.CreateNew();
             }
         }
         catch (Exception ex)
@@ -149,7 +180,7 @@ public sealed class SettingsStore
             AppPaths.Log("Failed to load settings; using defaults.", ex);
         }
 
-        return new AppSettings();
+        return AppSettings.CreateNew();
     }
 
     public void Save(AppSettings settings)
@@ -173,6 +204,9 @@ public sealed class SettingsStore
             settings.AzureTranslatorKeyEncrypted ??= "";
             settings.AzureTranslatorRegion ??= "";
             settings.MyMemoryEmail ??= "";
+            settings.MyLanguage = settings.My.Code;
+            settings.OtherLanguage = settings.Other.Code;
+            settings.UiLanguage ??= "en";
         }
 
         return settings;

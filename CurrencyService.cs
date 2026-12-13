@@ -183,7 +183,7 @@ public sealed class CurrencyService
             catch (Exception ex)
             {
                 AppPaths.Log($"Exchange-rate download from {name} failed.", ex);
-                LastError = ex is OperationCanceledException ? "the request timed out" : ex.Message;
+                LastError = ex is OperationCanceledException ? L.T("the request timed out") : ex.Message;
             }
         }
 

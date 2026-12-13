@@ -22,12 +22,12 @@ internal sealed class AppController : IDisposable
     private readonly TextCapture _capture;
     private readonly HotkeyManager _hotkeys;
     private readonly MouseHook _mouse;
-    private readonly PopupWindow _popup;
+    private PopupWindow _popup;
     private readonly CurrencyService _currency;
     private readonly TranslationService _service;
     private readonly DispatcherTimer _ratesTimer;
     private readonly Forms.NotifyIcon _tray;
-    private readonly Forms.ToolStripMenuItem _pauseItem;
+    private Forms.ToolStripMenuItem _pauseItem = null!;
     private readonly System.Drawing.Icon _appIcon;
     private readonly ImageSource _windowIcon;
     private AppSettings _settings;
@@ -39,6 +39,7 @@ internal sealed class AppController : IDisposable
     public AppController()
     {
         _settings = _store.Load();
+        L.Use(_settings.UiCode);
         ThemeHelper.ApplyWinFormsColorMode(_settings.Theme); // must precede creating the tray menu
         _http = HttpFactory.Create();
         _service = new TranslationService(_http, () => _settings, new LookupCache(TranslationService.DefaultCachePath));
@@ -56,32 +57,17 @@ internal sealed class AppController : IDisposable
         _ratesTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
         _ratesTimer.Tick += (_, _) => RefreshRatesIfStale();
 
-        _popup = new PopupWindow(_service, new ConverterEngine(_currency), () => _settings, OpenSettings, OnConverterChanged, _windowIcon);
-        _popup.ApplyTheme(PopupStyles.Parse(_settings.PopupStyle), ThemeHelper.IsDark(_settings.Theme));
-        _popup.IsVisibleChanged += (_, _) => _mouse.ReportMouseDown = _popup.IsVisible;
+        _popup = CreatePopup();
         _mouse.MouseDown += pt => _popup.OnGlobalMouseDown(pt);
 
         _hotkeys = new HotkeyManager();
         _hotkeys.Pressed += OnHotkey;
 
-        _pauseItem = new Forms.ToolStripMenuItem("Pause shortcuts", null, (_, _) => TogglePause());
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add(new Forms.ToolStripMenuItem("Look up…", null, (_, _) => ShowPrompt(null)));
-        menu.Items.Add(new Forms.ToolStripMenuItem("Translate clipboard text", null, (_, _) => TranslateClipboard()));
-        menu.Items.Add(new Forms.ToolStripMenuItem("Converter…", null, (_, _) => _popup.ShowLookup("", LookupMode.Convert, CursorPosition())));
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(_pauseItem);
-        menu.Items.Add(new Forms.ToolStripMenuItem("Settings…", null, (_, _) => OpenSettings()));
-        menu.Items.Add(new Forms.ToolStripMenuItem("How to use", null, (_, _) => ShowHelp()));
-        menu.Items.Add(new Forms.ToolStripMenuItem("Open data folder", null, (_, _) => OpenDataFolder()));
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(new Forms.ToolStripMenuItem("Exit", null, (_, _) => Exit()));
-
         _tray = new Forms.NotifyIcon
         {
             Icon = _appIcon,
             Text = "Milon",
-            ContextMenuStrip = menu,
+            ContextMenuStrip = CreateMenu(),
             Visible = true,
         };
         _tray.MouseClick += (_, e) =>
@@ -92,6 +78,58 @@ internal sealed class AppController : IDisposable
             }
         };
     }
+
+    private PopupWindow CreatePopup()
+    {
+        var popup = new PopupWindow(_service, new ConverterEngine(_currency), () => _settings, OpenSettings, OnConverterChanged, _windowIcon);
+        popup.ApplyTheme(PopupStyles.Parse(_settings.PopupStyle), ThemeHelper.IsDark(_settings.Theme));
+        popup.IsVisibleChanged += (_, _) => _mouse.ReportMouseDown = popup.IsVisible;
+        return popup;
+    }
+
+    private Forms.ContextMenuStrip CreateMenu()
+    {
+        _pauseItem = new Forms.ToolStripMenuItem(L.T("Pause shortcuts"), null, (_, _) => TogglePause()) { Checked = _paused };
+        var menu = new Forms.ContextMenuStrip { RightToLeft = L.IsRtl ? Forms.RightToLeft.Yes : Forms.RightToLeft.No };
+        menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Look up…"), null, (_, _) => ShowPrompt(null)));
+        menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Translate clipboard text"), null, (_, _) => TranslateClipboard()));
+        menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Converter…"), null, (_, _) => _popup.ShowLookup("", LookupMode.Convert, CursorPosition())));
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add(_pauseItem);
+        menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Settings…"), null, (_, _) => OpenSettings()));
+        menu.Items.Add(new Forms.ToolStripMenuItem(L.T("How to use"), null, (_, _) => ShowHelp()));
+        menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Open data folder"), null, (_, _) => OpenDataFolder()));
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Exit"), null, (_, _) => Exit()));
+        return menu;
+    }
+
+    /// <summary>After the UI language changed: rebuild the tray menu and the popup in the new language.</summary>
+    private void ApplyUiLanguage()
+    {
+        L.Use(_settings.UiCode);
+        var oldMenu = _tray.ContextMenuStrip;
+        _tray.ContextMenuStrip = CreateMenu();
+        oldMenu?.Dispose();
+
+        var old = _popup;
+        _popup = CreatePopup();
+        old.ForceClose();
+    }
+
+    /// <summary>Loads the fonts of the user's languages while the app is idle (no first-popup font delay).</summary>
+    private void WarmUpFonts() =>
+        Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            try
+            {
+                Skin.WarmUp(_settings.My, _settings.Other);
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log("Font warm-up failed.", ex);
+            }
+        }));
 
     public void Start()
     {
@@ -104,10 +142,11 @@ internal sealed class AppController : IDisposable
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
         RefreshRatesIfStale();
         _ratesTimer.Start();
+        WarmUpFonts();
 
         if (!_settings.FirstRunTipShown)
         {
-            _tray.ShowBalloonTip(10000, "Milon is running", PopupWindow.UsageText(_settings), Forms.ToolTipIcon.Info);
+            _tray.ShowBalloonTip(10000, L.T("Milon is running"), PopupWindow.UsageText(_settings), Forms.ToolTipIcon.Info);
             _settings.FirstRunTipShown = true;
             SaveSettings();
         }
@@ -159,12 +198,12 @@ internal sealed class AppController : IDisposable
             catch (Exception ex)
             {
                 AppPaths.Log("Updating the startup registration failed.", ex);
-                problems.Add("Could not update the 'Start with Windows' setting.");
+                problems.Add(L.T("Could not update the 'Start with Windows' setting."));
             }
         }
 
         _pauseItem.Checked = _paused;
-        _tray.Text = _paused ? "Milon (paused)" : "Milon";
+        _tray.Text = _paused ? L.T("Milon (paused)") : "Milon";
 
         if (showWarnings && problems.Count > 0)
         {
@@ -201,13 +240,13 @@ internal sealed class AppController : IDisposable
 
         if (!HotkeyCombo.TryParse(text, out var combo) || !combo.IsSafe)
         {
-            problems.Add($"Invalid shortcut \"{text}\" – fix it in Settings.");
+            problems.Add(L.F("Invalid shortcut \"{0}\" – fix it in Settings.", text));
             return;
         }
 
         if (!_hotkeys.Register(id, combo, mode))
         {
-            problems.Add($"{combo} is already used by another application. Choose a different shortcut in Settings.");
+            problems.Add(L.F("{0} is already used by another application. Choose a different shortcut in Settings.", combo));
         }
     }
 
@@ -279,7 +318,7 @@ internal sealed class AppController : IDisposable
         }
         else
         {
-            _popup.ShowPrompt(anchor, "No text was found there. Select some text first, or type it below.");
+            _popup.ShowPrompt(anchor, L.T("No text was found there. Select some text first, or type it below."));
         }
     }
 
@@ -326,9 +365,19 @@ internal sealed class AppController : IDisposable
             InputSender.GrantForeground();
             if (window.ShowDialog() == true)
             {
+                var before = _settings;
                 _settings = window.Result;
                 SaveSettings();
+                if (_settings.UiCode != before.UiCode || _settings.My != before.My)
+                {
+                    ApplyUiLanguage();
+                }
+
                 ApplyTheme();
+                if (_settings.My != before.My || _settings.Other != before.Other)
+                {
+                    WarmUpFonts();
+                }
             }
         }
         catch (Exception ex)
@@ -351,27 +400,34 @@ internal sealed class AppController : IDisposable
         catch (Exception ex)
         {
             AppPaths.Log("Saving settings failed.", ex);
-            MessageBox.Show($"Could not save settings:{Environment.NewLine}{ex.Message}", "Milon",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(L.T("Could not save settings:") + Environment.NewLine + ex.Message, "Milon",
+                MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK, L.BoxOptions);
         }
     }
 
     private void ShowHelp()
     {
-        var text = PopupWindow.UsageText(_settings) + Environment.NewLine + Environment.NewLine
-            + "• The language is detected automatically: Hebrew is translated to English and English to Hebrew." + Environment.NewLine
-            + "• Translate mode shows the translation, dictionary meanings and synonyms in both languages." + Environment.NewLine
-            + "• Thesaurus mode shows synonyms (and for English also antonyms and definitions) in the same language." + Environment.NewLine
-            + "• Click any word in the popup to look it up; use the pin to keep the popup open." + Environment.NewLine
-            + "• Convert: use the same shortcuts on a number, price or measurement ($25, 100 ₪, 5 km, 72°F), or open the Convert tab." + Environment.NewLine
-            + "  It offers Windows Calculator's categories: currency, volume, length, weight, temperature, energy, area, speed, time, power, data, pressure and angle." + Environment.NewLine
-            + "• Exchange rates update automatically once a day; click “Update rates” in the converter to refresh now." + Environment.NewLine
-            + "• Apps running as administrator can't be read unless Milon also runs as administrator." + Environment.NewLine
-            + Environment.NewLine
-            + "Translations: Google Translate. English thesaurus: Google + Datamuse. Hebrew synonyms are derived from shared English meanings." + Environment.NewLine
-            + "When Google Translate limits requests, Milon uses your Azure Translator key (if set in Settings), then Wiktionary (freedictionaryapi.com, CC BY-SA) and MyMemory." + Environment.NewLine
-            + "Exchange rates: ExchangeRate-API (open.er-api.com), with fawazahmed0/currency-api as a fallback.";
-        MessageBox.Show(text, $"Milon {AppInfo.Version} – How to use", MessageBoxButton.OK, MessageBoxImage.Information);
+        var my = _settings.My.DisplayName();
+        var other = _settings.Other.DisplayName();
+        var lines = new[]
+        {
+            PopupWindow.UsageText(_settings),
+            "",
+            "• " + L.F("Text in {0} is translated into {1}; text in {1} or any other language is translated into {0}. Change the languages in Settings, or click a language name in the popup.", my, other),
+            "• " + L.T("Translate mode shows the translation, dictionary meanings and synonyms in both languages."),
+            "• " + L.T("Thesaurus mode shows synonyms (and for English also antonyms and definitions) in the same language."),
+            "• " + L.T("Click any word in the popup to look it up; use the pin to keep the popup open."),
+            "• " + L.T("Convert: use the same shortcuts on a number, price or measurement ($25, 100 ₪, 5 km, 72°F), or open the Convert tab."),
+            "  " + L.T("It offers Windows Calculator's categories: currency, volume, length, weight, temperature, energy, area, speed, time, power, data, pressure and angle."),
+            "• " + L.T("Exchange rates update automatically once a day; click “Update rates” in the converter to refresh now."),
+            "• " + L.T("Apps running as administrator can't be read unless Milon also runs as administrator."),
+            "",
+            L.T("Translations: Google Translate. English thesaurus: Google + Datamuse. Synonyms in other languages are derived from shared English meanings."),
+            L.T("When Google Translate limits requests, Milon uses your Azure Translator key (if set in Settings), then Wiktionary (freedictionaryapi.com, CC BY-SA) and MyMemory."),
+            L.T("Exchange rates: ExchangeRate-API (open.er-api.com), with fawazahmed0/currency-api as a fallback."),
+        };
+        MessageBox.Show(string.Join(Environment.NewLine, lines), L.F("Milon {0} – How to use", AppInfo.Version),
+            MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK, L.BoxOptions);
     }
 
     private static void OpenDataFolder()

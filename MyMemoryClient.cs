@@ -12,7 +12,7 @@ namespace Milon;
 public sealed class MyMemoryClient
 {
     private const string Endpoint = "https://api.mymemory.translated.net/get";
-    // MyMemory rejects queries over 500 bytes (UTF-8); Hebrew uses 2 bytes per letter.
+    // MyMemory rejects queries over 500 bytes (UTF-8); Hebrew uses 2 bytes per letter, Chinese and Hindi 3.
     private const int MaxBytes = 480;
     private readonly HttpClient _http;
 
@@ -25,18 +25,25 @@ public sealed class MyMemoryClient
         $"{Endpoint}?q={Uri.EscapeDataString(text)}&langpair={source.IsoCode()}|{target.IsoCode()}"
         + (string.IsNullOrWhiteSpace(email) ? "" : $"&de={Uri.EscapeDataString(email.Trim())}");
 
-    public async Task<string> TranslateAsync(string text, Lang source, Lang target, string? email, CancellationToken ct)
+    public async Task<string> TranslateAsync(string text, Lang source, Lang target, string? email, CancellationToken ct) =>
+        (await TranslateDetectAsync(text, source, target, email, ct).ConfigureAwait(false)).Text;
+
+    /// <summary>The translation, plus the language MyMemory detected when the source is <see cref="Lang.Auto"/>.</summary>
+    public async Task<(string Text, string? Detected)> TranslateDetectAsync(string text, Lang source, Lang target, string? email, CancellationToken ct)
     {
         var parts = new List<string>();
+        string? detected = null;
         foreach (var chunk in Chunk(text))
         {
-            parts.Add(await TranslateChunkAsync(chunk, source, target, email, ct).ConfigureAwait(false));
+            var (part, language) = await TranslateChunkAsync(chunk, source, target, email, ct).ConfigureAwait(false);
+            parts.Add(part);
+            detected ??= language;
         }
 
-        return string.Join(" ", parts.Where(p => p.Length > 0));
+        return (string.Join(" ", parts.Where(p => p.Length > 0)), detected);
     }
 
-    private async Task<string> TranslateChunkAsync(string text, Lang source, Lang target, string? email, CancellationToken ct)
+    private async Task<(string Text, string? Detected)> TranslateChunkAsync(string text, Lang source, Lang target, string? email, CancellationToken ct)
     {
         string json;
         try
@@ -44,12 +51,12 @@ public sealed class MyMemoryClient
             using var response = await _http.GetAsync(BuildUrl(text, source, target, email), ct).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                throw new RateLimitedException("MyMemory's free daily translation quota is used up.");
+                throw new RateLimitedException(L.T("MyMemory's free daily translation quota is used up."));
             }
 
             if (!response.IsSuccessStatusCode)
             {
-                throw new TranslationException($"MyMemory returned HTTP {(int)response.StatusCode}.");
+                throw new TranslationException(L.F("MyMemory returned HTTP {0}.", (int)response.StatusCode));
             }
 
             json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -64,17 +71,24 @@ public sealed class MyMemoryClient
         }
         catch (Exception ex)
         {
-            throw new TranslationException("Could not reach MyMemory.", ex);
+            throw new TranslationException(L.T("Could not reach MyMemory."), ex);
         }
 
         try
         {
-            return Parse(json, text);
+            return (Parse(json, text), ParseDetectedLanguage(json));
         }
         catch (JsonException ex)
         {
-            throw new TranslationException("MyMemory returned an unexpected response.", ex);
+            throw new TranslationException(L.T("MyMemory returned an unexpected response."), ex);
         }
+    }
+
+    /// <summary>"responseData.detectedLanguage" ("ru"), sent when the language pair starts with "Autodetect".</summary>
+    public static string? ParseDetectedLanguage(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return JsonUtil.Object(doc.RootElement, "responseData") is { } data ? JsonUtil.Str(data, "detectedLanguage") : null;
     }
 
     /// <param name="query">The text that was sent; a period MyMemory adds to a single word is removed.</param>
@@ -88,13 +102,13 @@ public sealed class MyMemoryClient
         if (JsonUtil.Bool(root, "quotaFinished") || status == "429"
             || (text != null && text.StartsWith("MYMEMORY WARNING", StringComparison.OrdinalIgnoreCase)))
         {
-            throw new RateLimitedException("MyMemory's free daily translation quota is used up.");
+            throw new RateLimitedException(L.T("MyMemory's free daily translation quota is used up."));
         }
 
         if (status != "200" || text == null)
         {
             var details = JsonUtil.Str(root, "responseDetails");
-            throw new TranslationException("MyMemory could not translate the text" + (details == null ? "." : $": {details}"));
+            throw new TranslationException(L.T("MyMemory could not translate the text.") + (details == null ? "" : $" ({details})"));
         }
 
         text = WebUtility.HtmlDecode(text).Trim();

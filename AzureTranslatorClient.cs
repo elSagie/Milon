@@ -7,11 +7,21 @@ namespace Milon;
 
 /// <summary>
 /// Microsoft Azure AI Translator (https://learn.microsoft.com/azure/ai-services/translator/) with the user's own key.
-/// The free F0 tier includes 2 million characters a month. Dictionary Lookup supports Hebrew⇄English.
+/// The free F0 tier includes 2 million characters a month. Translation works for every language;
+/// Dictionary Lookup only between English and the languages in <see cref="DictionaryLanguages"/>.
 /// </summary>
 public sealed class AzureTranslatorClient
 {
     private const string Endpoint = "https://api.cognitive.microsofttranslator.com";
+
+    // Azure Dictionary Lookup pairs English with these languages (Azure codes).
+    private static readonly HashSet<string> DictionaryLanguages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "af", "ar", "bn", "bs", "bg", "ca", "zh-Hans", "hr", "cs", "da", "nl", "et", "fil", "fi", "fr", "de", "el", "ht", "he",
+        "hi", "mww", "hu", "is", "id", "it", "ja", "sw", "ko", "lv", "lt", "mg", "ms", "mt", "nb", "fa", "pl", "pt", "ro", "ru",
+        "sm", "sk", "sl", "es", "sv", "ta", "te", "th", "tr", "uk", "ur", "vi", "cy",
+    };
+
     private readonly HttpClient _http;
 
     public AzureTranslatorClient(HttpClient http)
@@ -19,17 +29,25 @@ public sealed class AzureTranslatorClient
         _http = http;
     }
 
+    /// <summary>True when Azure has dictionary data for the pair (English and a supported language).</summary>
+    public static bool HasDictionary(Lang source, Lang target) =>
+        !source.IsAuto && (source == Lang.English ? DictionaryLanguages.Contains(target.AzureId)
+            : target == Lang.English && DictionaryLanguages.Contains(source.AzureId));
+
     /// <param name="dictionary">Also request dictionary alternatives (single words and short phrases).</param>
     public async Task<ProviderLookup> LookupAsync(
         string text, Lang source, Lang target, string key, string? region, bool dictionary, CancellationToken ct)
     {
-        var query = $"api-version=3.0&from={source.IsoCode()}&to={target.IsoCode()}";
+        // Without "from" Azure detects the language and reports it.
+        var from = source.IsAuto ? "" : $"&from={source.AzureId}";
+        var query = $"api-version=3.0{from}&to={target.AzureId}";
         var translateTask = PostAsync($"{Endpoint}/translate?{query}", text, key, region, ct);
-        var lookupTask = dictionary
+        var lookupTask = dictionary && HasDictionary(source, target)
             ? PostAsync($"{Endpoint}/dictionary/lookup?{query}", text, key, region, ct)
             : Task.FromResult<string?>(null);
 
-        var translation = ParseTranslation(await translateTask.ConfigureAwait(false) ?? "[]");
+        var translated = await translateTask.ConfigureAwait(false) ?? "[]";
+        var translation = ParseTranslation(translated);
         IReadOnlyList<DictionaryGroup> groups = Array.Empty<DictionaryGroup>();
         try
         {
@@ -47,8 +65,34 @@ public sealed class AzureTranslatorClient
         {
             Providers = new[] { SourceNames.Azure },
             Translation = translation,
+            DetectedSource = source.IsAuto ? ParseDetectedLanguage(translated) : null,
             Dictionary = groups,
         };
+    }
+
+    /// <summary>The language Azure detected ("detectedLanguage"), as an Azure code.</summary>
+    public static string? ParseDetectedLanguage(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    if (JsonUtil.Object(item, "detectedLanguage") is { } detected)
+                    {
+                        return JsonUtil.Str(detected, "language");
+                    }
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // No detection info.
+        }
+
+        return null;
     }
 
     /// <summary>Translates "hello" to check the key and region; returns null when they work, else the error.</summary>
@@ -57,7 +101,7 @@ public sealed class AzureTranslatorClient
         try
         {
             var r = await LookupAsync("hello", Lang.English, Lang.Hebrew, key, region, dictionary: false, ct).ConfigureAwait(false);
-            return r.Translation.Length > 0 ? null : "Azure Translator returned an empty translation.";
+            return r.Translation.Length > 0 ? null : L.T("Azure Translator returned an empty translation.");
         }
         catch (TranslationException ex)
         {
@@ -87,14 +131,15 @@ public sealed class AzureTranslatorClient
             }
 
             var message = ErrorMessage(body);
+            var details = message == null ? "" : $" ({message})";
             throw response.StatusCode switch
             {
-                HttpStatusCode.TooManyRequests => new RateLimitedException("Azure Translator is limiting requests (free-tier quota)."),
+                HttpStatusCode.TooManyRequests => new RateLimitedException(L.T("Azure Translator is limiting requests (free-tier quota).")),
                 HttpStatusCode.Unauthorized => new TranslationException(
-                    "Azure Translator rejected the key. Check the key and region in Settings." + (message == null ? "" : $" ({message})")),
+                    L.T("Azure Translator rejected the key. Check the key and region in Settings.") + details),
                 HttpStatusCode.Forbidden => new RateLimitedException(
-                    "Azure Translator refused the request (quota used up or no access)." + (message == null ? "" : $" ({message})")),
-                _ => new TranslationException($"Azure Translator returned HTTP {(int)response.StatusCode}." + (message == null ? "" : $" {message}")),
+                    L.T("Azure Translator refused the request (quota used up or no access).") + details),
+                _ => new TranslationException(L.F("Azure Translator returned HTTP {0}.", (int)response.StatusCode) + (message == null ? "" : $" {message}")),
             };
         }
         catch (TranslationException)
@@ -107,7 +152,7 @@ public sealed class AzureTranslatorClient
         }
         catch (Exception ex)
         {
-            throw new TranslationException("Could not reach Azure Translator.", ex);
+            throw new TranslationException(L.T("Could not reach Azure Translator."), ex);
         }
     }
 

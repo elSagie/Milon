@@ -5,6 +5,50 @@ using System.Windows.Media.TextFormatting;
 
 namespace Milon;
 
+/// <summary>Self-test helper: finds elements that stick out of their window horizontally (cut-off text, overflowing buttons).</summary>
+internal static class LayoutCheck
+{
+    public static List<string> OutOfBounds(FrameworkElement root)
+    {
+        var problems = new List<string>();
+        void Walk(DependencyObject node)
+        {
+            if (node is FrameworkElement element && element != root && element.Visibility == Visibility.Visible && element.ActualWidth > 0)
+            {
+                Rect bounds;
+                try
+                {
+                    bounds = element.TransformToAncestor(root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+                }
+                catch (InvalidOperationException)
+                {
+                    return;
+                }
+
+                if (bounds.Left < -1 || bounds.Right > root.ActualWidth + 1)
+                {
+                    var text = element switch
+                    {
+                        System.Windows.Controls.TextBlock t => t.Text,
+                        System.Windows.Controls.ContentControl c => c.Content?.ToString(),
+                        _ => null,
+                    };
+                    problems.Add($"{element.GetType().Name} \"{text}\" at {bounds.Left:0}..{bounds.Right:0} of {root.ActualWidth:0}");
+                    return;
+                }
+            }
+
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            {
+                Walk(VisualTreeHelper.GetChild(node, i));
+            }
+        }
+
+        Walk(root);
+        return problems;
+    }
+}
+
 /// <summary>
 /// Self-test helper: lays out text the way WPF does and counts glyphs that come out as the
 /// "missing glyph" box (.notdef, glyph index 0), e.g. Hebrew niqqud in fonts WPF can't shape.

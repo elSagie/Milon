@@ -4,9 +4,10 @@
 
 .DESCRIPTION
   1. Creates assets\Milon.ico if it is missing (drawn by the app: Milon.exe --export-icon).
-  2. Publishes Milon as one self-contained exe (no .NET install needed on the target PC).
-  3. Runs the offline self-test against the published exe.
-  4. Builds the MSI with WiX Toolset v5 (downloaded automatically as a NuGet package).
+  2. Checks that the UI string tables (i18n\*.json) match the code (i18n\Update-Strings.ps1 -Check).
+  3. Publishes Milon as one self-contained exe (no .NET install needed on the target PC).
+  4. Runs the offline self-test against the published exe.
+  5. Builds the MSI with WiX Toolset v5 (downloaded automatically as a NuGet package).
 
 .EXAMPLE
   ./build-installer.ps1
@@ -33,6 +34,20 @@ if (-not (Test-Path -LiteralPath $icon)) {
     dotnet run --project $project -c Release -- --export-icon $icon
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $icon)) { throw 'Creating the app icon failed.' }
 }
+
+Write-Host "`n== Checking the UI string tables =="
+$stringsScript = Join-Path $PSScriptRoot 'i18n\Update-Strings.ps1'
+if ($PSVersionTable.PSVersion.Major -ge 7) {
+    & $stringsScript -Check
+}
+elseif (Get-Command pwsh -ErrorAction SilentlyContinue) {
+    pwsh -NoProfile -ExecutionPolicy Bypass -File $stringsScript -Check
+}
+else {
+    Write-Warning 'PowerShell 7 (pwsh) is not installed, so the UI string tables were not checked.'
+    $global:LASTEXITCODE = 0
+}
+if ($LASTEXITCODE -ne 0) { throw 'The UI string tables are out of date. Run ./i18n/Update-Strings.ps1 -Translate.' }
 
 Write-Host "`n== Publishing Milon $version (self-contained, single file) =="
 $publishDir = Join-Path $PSScriptRoot 'publish'
