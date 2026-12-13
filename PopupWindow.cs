@@ -807,11 +807,11 @@ internal sealed class PopupWindow : Window
         var target = source.Other();
         var escaped = Uri.EscapeDataString(text);
 
-        // Shown when anything other than Google answered (backup sources or the user's Azure key).
+        // Names the service(s) that answered: Google, the user's Azure key or the backup sources.
         var sources = r == null ? new List<string>() : r.Sources.ToList();
-        if (sources.Count > 0 && !(sources.Count == 1 && sources[0] == SourceNames.Google))
+        if (sources.Count > 0)
         {
-            _footer.Inlines.Add(new Run("via "));
+            _footer.Inlines.Add(new Run(sources.Count == 1 ? "Translation source: " : "Translation sources: "));
             for (var i = 0; i < sources.Count; i++)
             {
                 if (i > 0)

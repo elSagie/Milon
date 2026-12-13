@@ -89,13 +89,6 @@ public sealed class TranslationService
         };
         Track(result, main);
 
-        if (!main.Providers.Contains(SourceNames.Google)
-            && TranslationProviders.Normalize(_settings().TranslationProvider) == TranslationProviders.Google
-            && GoogleCoolingDown)
-        {
-            result.Notes.Add("Google Translate is limiting requests for a few minutes, so these results come from backup sources.");
-        }
-
         if (!isShort)
         {
             if (mode == LookupMode.Thesaurus)

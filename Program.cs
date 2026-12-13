@@ -20,6 +20,19 @@ internal static class Program
             return SelfTest.Run(offline: Has("--offline"), snapshots);
         }
 
+        // Used by build-installer.ps1 to create assets\Milon.ico from the same drawing code as the tray icon.
+        var exportIndex = Array.FindIndex(args, a => a.Equals("--export-icon", StringComparison.OrdinalIgnoreCase));
+        if (exportIndex >= 0)
+        {
+            if (exportIndex + 1 >= args.Length)
+            {
+                return 2;
+            }
+
+            IconFactory.WriteIco(args[exportIndex + 1]);
+            return 0;
+        }
+
         // Used by the MSI: close the running app before files are replaced or removed.
         if (Has("--shutdown") || Has("--uninstall"))
         {

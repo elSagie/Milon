@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4
+
+* **New app icon:** an orange tile with two swap arrows around "A", a clicking cursor and "文". Every size is drawn
+  natively, and the tray icon uses a simplified version (arrows and cursor) at the exact size for your display scaling,
+  so it stays sharp at 16 px.
+* **Translation source in the footer:** every popup now ends with "Translation source: …" (e.g. Google Translate,
+  Azure Translator or Wiktionary · MyMemory). This replaces the long "Google Translate is limiting requests…" note.
+
 ## 1.3
 
 Fewer "Google Translate is temporarily limiting requests" errors:

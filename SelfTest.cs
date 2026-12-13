@@ -111,6 +111,7 @@ internal static class SelfTest
             },
         };
         r.SourceSynonyms = new[] { new WordGroup("adjective", new[] { "cheerful", "glad", "joyful", "merry", "content", "delighted", "pleased" }) };
+        r.Sources.Add(SourceNames.Google);
         r.TargetSynonymsFor = "שמח";
         r.TargetSynonyms = new[] { new WordGroup("adjective", new[] { "מאושר", "עליז", "שש", "צוהל", "מרוצה" }) };
         return r;
@@ -127,7 +128,7 @@ internal static class SelfTest
             Translation = "Hello, how are you today? I hope everything is fine.",
             IsShortText = false,
         };
-        r.Sources.Add(SourceNames.MyMemory); // renders the "via …" footer line
+        r.Sources.Add(SourceNames.MyMemory); // renders the "Translation source: …" footer line
         return r;
     }
 
@@ -461,7 +462,7 @@ internal static class SelfTest
             Check("Hebrew word translated by Wiktionary", he.Translation == "happy" && he.Sources.Contains(SourceNames.Wiktionary)
                 && !he.Sources.Contains(SourceNames.Google) && he.WiktionaryUrl != null && he.Transliteration == "saméakh",
                 $"\"{he.Translation}\" via {string.Join(", ", he.Sources)}");
-            Check("note explains the backup sources", he.Notes.Any(n => n.Contains("limiting requests")), string.Join(" ", he.Notes));
+            Check("no rate-limit note (the footer names the source)", !he.Notes.Any(n => n.Contains("limiting requests")), string.Join(" ", he.Notes));
             Check("Google cools down after refusing", service.GoogleCoolingDown && googleCalls == 1, $"{googleCalls} Google call(s)");
             Check("synonyms of the translation from Wiktionary", he.TargetSynonymsFor == "happy"
                 && he.TargetSynonyms.SelectMany(g => g.Words).Contains("cheerful"), string.Join(",", he.TargetSynonyms.SelectMany(g => g.Words)));

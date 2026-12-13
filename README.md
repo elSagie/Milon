@@ -5,7 +5,7 @@
 **Milon** (מילון, "dictionary") is a small Windows tray utility, in the spirit of Babylon. It translates **Hebrew ⇄ English** on click,
 shows a **thesaurus** for both languages and **converts** prices and measurements like Windows Calculator.
 
-Current version: **1.3** (see [CHANGELOG](CHANGELOG.md)).
+Current version: **1.4** (see [CHANGELOG](CHANGELOG.md)).
 
 <img src="design/snapshots/Bridge-light-translate.png" alt="Milon popup: 'happy' translated to Hebrew, Bridge style" width="440">
 
@@ -36,8 +36,8 @@ All four shortcuts can be changed (or disabled) in **Settings** (tray icon → S
   synonyms in the source language and synonyms of the translation in the target language.
 * **Thesaurus mode** shows synonyms in the same language, plus antonyms and definitions for English.
 * Click any word in the popup to look it up. Use **←** (or Alt+Left) to go back and the pin to keep the popup open.
-* Footer links open the text in Morfix, Google Translate or Thesaurus.com. When the result comes from a backup source,
-  the footer also shows it (e.g. *via Wiktionary · MyMemory*).
+* The footer names the service that answered (e.g. *Translation source: Google Translate*) and has links that open the text
+  in Morfix, Google Translate or Thesaurus.com.
 
 ## Converter
 
@@ -127,7 +127,7 @@ which has no dictionary or synonym data. Milon handles the limit instead:
      Wiktionary content is [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the popup links to the source page.
   3. **[MyMemory](https://mymemory.translated.net)** (free, no key) for sentences, and for English words Wiktionary
      can't translate. It allows 5,000 characters a day, or 50,000 if you enter an e-mail address in Settings.
-* The popup notes when backup sources were used and names them in the footer. You only get an error if every source fails.
+* The popup footer shows which source answered (e.g. *Translation sources: Wiktionary · MyMemory*). You only get an error if every source fails.
 
 #### Getting a free Azure Translator key
 
@@ -151,7 +151,8 @@ dotnet build -c Release
 
 * **`build-installer.ps1`:** publishes a self-contained single-file `Milon.exe`, runs the offline self-test and builds the MSI.
   The MSI is built with [WiX Toolset](https://wixtoolset.org) v5, which `dotnet build` downloads automatically.
-  The installer sources are in `installer\`, and the app icon is `assets\Milon.ico`.
+  The installer sources are in `installer\`. The app icon `assets\Milon.ico` is drawn by `IconFactory.cs`; after changing
+  the design, recreate it with `Milon.exe --export-icon assets\Milon.ico` (or delete it and run the script again).
 * **CI:** GitHub Actions builds the MSI on every push to `main` (see `.github/workflows/ci.yml`).
 * **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md` and both READMEs, build, then run
   `gh release create vX.Y dist\Milon-X.Y-x64.msi`. Newer MSIs upgrade older installs in place.

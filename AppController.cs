@@ -43,8 +43,8 @@ internal sealed class AppController : IDisposable
         _http = HttpFactory.Create();
         _service = new TranslationService(_http, () => _settings, new LookupCache(TranslationService.DefaultCachePath));
         _capture = new TextCapture(() => _settings);
-        _appIcon = IconFactory.CreateAppIcon();
-        _windowIcon = IconFactory.ToImageSource(_appIcon);
+        _appIcon = IconFactory.CreateTrayIcon();
+        _windowIcon = IconFactory.CreateWindowIcon();
 
         _mouse = new MouseHook(Application.Current.Dispatcher);
         _mouse.Triggered += OnMouseTrigger;

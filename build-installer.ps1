@@ -3,7 +3,7 @@
   Builds the Milon installer: dist\Milon-<version>-x64.msi
 
 .DESCRIPTION
-  1. Creates assets\Milon.ico if it is missing.
+  1. Creates assets\Milon.ico if it is missing (drawn by the app: Milon.exe --export-icon).
   2. Publishes Milon as one self-contained exe (no .NET install needed on the target PC).
   3. Runs the offline self-test against the published exe.
   4. Builds the MSI with WiX Toolset v5 (downloaded automatically as a NuGet package).
@@ -26,67 +26,13 @@ $parts = @($version.Split('.'))
 while ($parts.Count -lt 3) { $parts += '0' }
 $msiVersion = ($parts | Select-Object -First 3) -join '.'
 
-function New-MilonIcon([string]$Path) {
-    Add-Type -AssemblyName System.Drawing
-    $sizes = 16, 24, 32, 48, 64, 128, 256
-    $frames = foreach ($size in $sizes) {
-        $scale = $size / 32.0
-        $bitmap = New-Object System.Drawing.Bitmap $size, $size
-        $g = [System.Drawing.Graphics]::FromImage($bitmap)
-        $g.SmoothingMode = 'AntiAlias'
-        $g.TextRenderingHint = 'AntiAliasGridFit'
-        $g.Clear([System.Drawing.Color]::Transparent)
-
-        # Same design as IconFactory.cs: blue rounded square with a white "A" and "א".
-        $d = [single](14 * $scale)
-        $r = [single]($size - 1)
-        $shape = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $shape.AddArc(0, 0, $d, $d, 180, 90)
-        $shape.AddArc($r - $d, 0, $d, $d, 270, 90)
-        $shape.AddArc($r - $d, $r - $d, $d, $d, 0, 90)
-        $shape.AddArc(0, $r - $d, $d, $d, 90, 90)
-        $shape.CloseFigure()
-        $blue = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(0, 95, 184))
-        $g.FillPath($blue, $shape)
-
-        $font = New-Object System.Drawing.Font 'Segoe UI', ([single](15 * $scale)), ([System.Drawing.FontStyle]::Bold), ([System.Drawing.GraphicsUnit]::Pixel)
-        $format = New-Object System.Drawing.StringFormat
-        $format.Alignment = 'Center'
-        $format.LineAlignment = 'Center'
-        $white = [System.Drawing.Brushes]::White
-        $g.DrawString('A', $font, $white, (New-Object System.Drawing.RectangleF 0, ([single](1 * $scale)), ([single](17 * $scale)), ([single](30 * $scale))), $format)
-        $g.DrawString([string][char]0x05D0, $font, $white, (New-Object System.Drawing.RectangleF ([single](14 * $scale)), ([single](1 * $scale)), ([single](17 * $scale)), ([single](30 * $scale))), $format)
-        $g.Dispose()
-
-        $png = New-Object System.IO.MemoryStream
-        $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-        $bitmap.Dispose()
-        [pscustomobject]@{ Size = $size; Bytes = $png.ToArray() }
-    }
-
-    # ICO container with PNG-compressed frames (supported since Windows Vista).
-    $stream = New-Object System.IO.MemoryStream
-    $writer = New-Object System.IO.BinaryWriter $stream
-    $writer.Write([uint16]0); $writer.Write([uint16]1); $writer.Write([uint16]$frames.Count)
-    $offset = 6 + 16 * $frames.Count
-    foreach ($frame in $frames) {
-        $dimension = if ($frame.Size -ge 256) { 0 } else { $frame.Size }
-        $writer.Write([byte]$dimension); $writer.Write([byte]$dimension)
-        $writer.Write([byte]0); $writer.Write([byte]0)
-        $writer.Write([uint16]1); $writer.Write([uint16]32)
-        $writer.Write([uint32]$frame.Bytes.Length); $writer.Write([uint32]$offset)
-        $offset += $frame.Bytes.Length
-    }
-    foreach ($frame in $frames) { $writer.Write($frame.Bytes) }
-    $writer.Flush()
-
-    New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null
-    [System.IO.File]::WriteAllBytes($Path, $stream.ToArray())
-    Write-Host "Created $Path"
-}
-
 $icon = Join-Path $PSScriptRoot 'assets\Milon.ico'
-if (-not (Test-Path -LiteralPath $icon)) { New-MilonIcon $icon }
+if (-not (Test-Path -LiteralPath $icon)) {
+    # The icon is drawn by IconFactory.cs, so the app itself writes the .ico file.
+    Write-Host "`n== Creating $icon =="
+    dotnet run --project $project -c Release -- --export-icon $icon
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $icon)) { throw 'Creating the app icon failed.' }
+}
 
 Write-Host "`n== Publishing Milon $version (self-contained, single file) =="
 $publishDir = Join-Path $PSScriptRoot 'publish'
