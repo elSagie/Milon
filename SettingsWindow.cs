@@ -7,15 +7,18 @@ namespace Milon;
 
 internal sealed class SettingsWindow : Window
 {
-    private const string None = "(none)";
+    private static string None => L.T("(none)");
 
     private static readonly string[] MousePresets =
     {
         "Ctrl+RightClick", "Ctrl+Shift+RightClick", "Ctrl+Alt+RightClick", "Ctrl+LeftClick",
-        "Ctrl+MiddleClick", "MiddleClick", "X1Click", "X2Click", None,
+        "Ctrl+MiddleClick", "MiddleClick", "X1Click", "X2Click", "",
     };
 
     private readonly AppSettings _original;
+    private readonly ComboBox _myLanguage;
+    private readonly ComboBox _otherLanguage;
+    private readonly ComboBox _uiLanguage;
     private readonly HotkeyBox _translateKey;
     private readonly HotkeyBox _thesaurusKey;
     private readonly ComboBox _translateMouse;
@@ -42,51 +45,60 @@ internal sealed class SettingsWindow : Window
         _original = current;
         Result = current.Clone();
 
-        Title = "Milon – Settings";
+        Title = L.T("Milon – Settings");
         if (icon != null)
         {
             Icon = icon;
         }
 
-        Width = 540;
+        Width = 560;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
         Topmost = true;
+        FlowDirection = L.Flow;
 
         // Native Windows 11 look; "System" follows the Windows light/dark app mode live.
         ThemeMode = ThemeHelper.ToThemeMode(current.Theme);
         SourceInitialized += (_, _) => ThemeHelper.ApplyTitleBar(this, ThemeHelper.IsDark(current.Theme));
 
+        // Tag holds the stored language code.
+        _myLanguage = LanguageCombo(Lang.All);
+        _otherLanguage = LanguageCombo(Lang.All);
+        _uiLanguage = LanguageCombo(L.Available);
+        _uiLanguage.Items.Insert(0, new ComboBoxItem { Content = L.T("Same as My language"), Tag = "" });
+        SelectLanguages(current);
+
         _translateKey = new HotkeyBox(current.TranslateHotkey);
         _thesaurusKey = new HotkeyBox(current.ThesaurusHotkey);
         _translateMouse = MouseCombo(current.TranslateMouse);
         _thesaurusMouse = MouseCombo(current.ThesaurusMouse);
-        _mouseEnabled = Check("Enable mouse shortcuts", current.MouseTriggersEnabled);
-        _doubleClick = Check("If the word can't be read directly, double-click it to select and copy it", current.UseDoubleClickFallback);
-        _restoreClipboard = Check("Restore the clipboard after copying the selection", current.RestoreClipboard);
-        _closeOutside = Check("Close the popup when clicking outside it", current.CloseWhenClickingOutside);
-        _startup = Check("Start with Windows", current.StartWithWindows);
-        _autoConvert = Check("Open the converter when the shortcut is used on a number, price or measurement", current.AutoConvertNumbers);
+        _mouseEnabled = Check(L.T("Enable mouse shortcuts"), current.MouseTriggersEnabled);
+        _doubleClick = Check(L.T("If the word can't be read directly, double-click it to select and copy it"), current.UseDoubleClickFallback);
+        _restoreClipboard = Check(L.T("Restore the clipboard after copying the selection"), current.RestoreClipboard);
+        _closeOutside = Check(L.T("Close the popup when clicking outside it"), current.CloseWhenClickingOutside);
+        _startup = Check(L.T("Start with Windows"), current.StartWithWindows);
+        _autoConvert = Check(L.T("Open the converter when the shortcut is used on a number, price or measurement"), current.AutoConvertNumbers);
 
         // Tag holds the stored value: "" = follow the Windows region.
         _homeCurrency = new ComboBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, MaxDropDownHeight = 360 };
-        _homeCurrency.Items.Add(new ComboBoxItem { Content = $"Automatic (Windows region: {CurrencyCatalog.Home(null)})", Tag = "" });
+        _homeCurrency.Items.Add(new ComboBoxItem { Content = L.F("Automatic (Windows region: {0})", CurrencyCatalog.Home(null)), Tag = "" });
         foreach (var info in CurrencyCatalog.All.Values.OrderBy(i => i.Code, StringComparer.Ordinal))
         {
             _homeCurrency.Items.Add(new ComboBoxItem { Content = $"{info.Code} – {info.Name}", Tag = info.Code });
         }
 
         SelectHomeCurrency(current.HomeCurrency);
+        // Tag holds the stored value ("System", "Light", "Dark").
         _theme = new ComboBox { Width = 140, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var choice in ThemeHelper.Choices)
         {
-            _theme.Items.Add(choice);
+            _theme.Items.Add(new ComboBoxItem { Content = ThemeHelper.DisplayName(choice), Tag = choice });
         }
 
-        _theme.SelectedItem = ThemeHelper.Normalize(current.Theme);
+        SelectTheme(current.Theme);
 
         // Tag holds the stored value ("Bridge", "Dictionary", "Ticket").
         _popupStyle = new ComboBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
@@ -101,14 +113,14 @@ internal sealed class SettingsWindow : Window
 
         // Tag holds the stored value ("Google" or "Azure").
         _provider = new ComboBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
-        _provider.Items.Add(new ComboBoxItem { Content = "Google Translate (free, no key)", Tag = TranslationProviders.Google });
-        _provider.Items.Add(new ComboBoxItem { Content = "Azure Translator (your key)", Tag = TranslationProviders.Azure });
+        _provider.Items.Add(new ComboBoxItem { Content = L.T("Google Translate (free, no key)"), Tag = TranslationProviders.Google });
+        _provider.Items.Add(new ComboBoxItem { Content = L.T("Azure Translator (your key)"), Tag = TranslationProviders.Azure });
         SelectProvider(current.TranslationProvider);
-        _azureKey = new PasswordBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, Password = current.AzureTranslatorKey };
-        _azureRegion = new TextBox { Width = 140, Text = current.AzureTranslatorRegion, ToolTip = "The resource's location, e.g. westeurope. Leave empty for a Global resource." };
-        _testAzure = new Button { Content = "Test key", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
+        _azureKey = new PasswordBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, Password = current.AzureTranslatorKey, FlowDirection = FlowDirection.LeftToRight };
+        _azureRegion = new TextBox { Width = 140, Text = current.AzureTranslatorRegion, FlowDirection = FlowDirection.LeftToRight, ToolTip = L.T("The resource's location, e.g. westeurope. Leave empty for a Global resource.") };
+        _testAzure = new Button { Content = L.T("Test key"), Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
         _testAzure.Click += async (_, _) => await TestAzureAsync();
-        _myMemoryEmail = new TextBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, Text = current.MyMemoryEmail };
+        _myMemoryEmail = new TextBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, Text = current.MyMemoryEmail, FlowDirection = FlowDirection.LeftToRight };
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -118,7 +130,15 @@ internal sealed class SettingsWindow : Window
         void AddRow(string label, FrameworkElement control)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 12, 4) };
+            var text = new TextBlock
+            {
+                Text = label,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 4, 12, 4),
+                // Long translated labels wrap instead of pushing the controls out of the window.
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 190,
+            };
             Grid.SetRow(text, row);
             grid.Children.Add(text);
             control.Margin = new Thickness(0, 4, 0, 4);
@@ -137,54 +157,58 @@ internal sealed class SettingsWindow : Window
             row++;
         }
 
-        AddFull(Heading("Keyboard shortcuts (select text, then press)"));
-        AddRow("Translate:", _translateKey);
-        AddRow("Thesaurus:", _thesaurusKey);
-        AddFull(Hint("Click a box and press the new combination. Backspace clears it (disables the shortcut)."));
+        AddFull(Heading(L.T("Languages")));
+        AddRow(L.T("My language:"), _myLanguage);
+        AddRow(L.T("Translate into:"), _otherLanguage);
+        AddFull(Hint(L.T("Text in My language is translated into the other language. Text in any other language is translated into My language.")));
+        AddRow(L.T("Milon's language:"), _uiLanguage);
+        AddFull(Hint(L.T("The language of Milon's menus, popup and settings. UI translations other than English are machine-made and open to review.")));
 
-        AddFull(Heading("Mouse shortcuts (point at a word, then click)"));
+        AddFull(Heading(L.T("Keyboard shortcuts (select text, then press)")));
+        AddRow(L.T("Translate:"), _translateKey);
+        AddRow(L.T("Thesaurus:"), _thesaurusKey);
+        AddFull(Hint(L.T("Click a box and press the new combination. Backspace clears it (disables the shortcut).")));
+
+        AddFull(Heading(L.T("Mouse shortcuts (point at a word, then click)")));
         AddFull(_mouseEnabled);
-        AddRow("Translate:", _translateMouse);
-        AddRow("Thesaurus:", _thesaurusMouse);
-        AddFull(Hint("Format: [Ctrl+][Alt+][Shift+][Win+]LeftClick | RightClick | MiddleClick | X1Click | X2Click. Plain left/right clicks need a modifier."));
+        AddRow(L.T("Translate:"), _translateMouse);
+        AddRow(L.T("Thesaurus:"), _thesaurusMouse);
+        AddFull(Hint(L.T("Format: [Ctrl+][Alt+][Shift+][Win+]LeftClick | RightClick | MiddleClick | X1Click | X2Click. Plain left/right clicks need a modifier.")));
 
-        AddFull(Heading("Behavior"));
+        AddFull(Heading(L.T("Behavior")));
         AddFull(_doubleClick);
         AddFull(_restoreClipboard);
         AddFull(_closeOutside);
         AddFull(_startup);
-        AddRow("Popup style:", _popupStyle);
-        AddRow("Theme:", _theme);
-        AddFull(Hint("System follows Windows (Settings → Personalization → Colors → app mode)."));
-        AddRow("Popup font size:", _fontSize);
-        AddRow("Synonyms per group:", _maxSynonyms);
+        AddRow(L.T("Popup style:"), _popupStyle);
+        AddRow(L.T("Theme:"), _theme);
+        AddFull(Hint(L.T("System follows Windows (Settings → Personalization → Colors → app mode).")));
+        AddRow(L.T("Popup font size:"), _fontSize);
+        AddRow(L.T("Synonyms per group:"), _maxSynonyms);
 
-        AddFull(Heading("Converter"));
+        AddFull(Heading(L.T("Converter")));
         AddFull(_autoConvert);
-        AddRow("Home currency:", _homeCurrency);
-        AddFull(Hint("Prices are converted to the home currency (and from it to US dollars). Rates update daily; use “Update rates” in the converter to refresh now."));
+        AddRow(L.T("Home currency:"), _homeCurrency);
+        AddFull(Hint(L.T("Prices are converted to the home currency (and from it to US dollars). Rates update daily; use “Update rates” in the converter to refresh now.")));
 
-        AddFull(Heading("Translation sources"));
-        AddRow("Main source:", _provider);
-        AddRow("Azure key:", _azureKey);
+        AddFull(Heading(L.T("Translation sources")));
+        AddRow(L.T("Main source:"), _provider);
+        AddRow(L.T("Azure key:"), _azureKey);
         var regionRow = new StackPanel { Orientation = Orientation.Horizontal };
         regionRow.Children.Add(_azureRegion);
         regionRow.Children.Add(_testAzure);
-        AddRow("Azure region:", regionRow);
-        AddFull(Hint("Optional. A free Azure Translator resource (F0 tier: 2 million characters a month) gives Milon a quota of its own. "
-            + "In the Azure portal create a “Translator” resource, then copy a key and the location from “Keys and Endpoint”. "
-            + "The key is stored encrypted for your Windows user."));
-        AddRow("MyMemory e-mail:", _myMemoryEmail);
-        AddFull(Hint("When Google Translate limits requests, Milon switches automatically to Azure (if a key is set), then to Wiktionary and MyMemory. "
-            + "An e-mail address (optional) raises MyMemory's free limit from 5,000 to 50,000 characters a day."));
+        AddRow(L.T("Azure region:"), regionRow);
+        AddFull(Hint(L.T("Optional. A free Azure Translator resource (F0 tier: 2 million characters a month) gives Milon a quota of its own. In the Azure portal create a “Translator” resource, then copy a key and the location from “Keys and Endpoint”. The key is stored encrypted for your Windows user.")));
+        AddRow(L.T("MyMemory e-mail:"), _myMemoryEmail);
+        AddFull(Hint(L.T("When Google Translate limits requests, Milon switches automatically to Azure (if a key is set), then to Wiktionary and MyMemory. An e-mail address (optional) raises MyMemory's free limit from 5,000 to 50,000 characters a day.")));
 
-        AddFull(Hint($"Settings file: {settingsPath}"));
+        AddFull(Hint(L.F("Settings file: {0}", settingsPath)));
 
-        var save = new Button { Content = "Save", IsDefault = true, MinWidth = 84, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
+        var save = new Button { Content = L.T("Save"), IsDefault = true, MinWidth = 84, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
         save.Click += (_, _) => OnSave();
-        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 84, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
-        var defaults = new Button { Content = "Restore defaults", Padding = new Thickness(10, 3, 10, 3) };
-        defaults.Click += (_, _) => LoadValues(new AppSettings());
+        var cancel = new Button { Content = L.T("Cancel"), IsCancel = true, MinWidth = 84, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
+        var defaults = new Button { Content = L.T("Restore defaults"), Padding = new Thickness(10, 3, 10, 3) };
+        defaults.Click += (_, _) => LoadValues(AppSettings.CreateNew());
 
         var buttons = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = false };
         DockPanel.SetDock(defaults, Dock.Left);
@@ -208,6 +232,7 @@ internal sealed class SettingsWindow : Window
 
     private void LoadValues(AppSettings s)
     {
+        SelectLanguages(s);
         _translateKey.Text = s.TranslateHotkey;
         _thesaurusKey.Text = s.ThesaurusHotkey;
         _translateMouse.Text = string.IsNullOrWhiteSpace(s.TranslateMouse) ? None : s.TranslateMouse;
@@ -217,7 +242,7 @@ internal sealed class SettingsWindow : Window
         _restoreClipboard.IsChecked = s.RestoreClipboard;
         _closeOutside.IsChecked = s.CloseWhenClickingOutside;
         _startup.IsChecked = s.StartWithWindows;
-        _theme.SelectedItem = ThemeHelper.Normalize(s.Theme);
+        SelectTheme(s.Theme);
         SelectPopupStyle(s.PopupStyle);
         _autoConvert.IsChecked = s.AutoConvertNumbers;
         SelectHomeCurrency(s.HomeCurrency);
@@ -234,20 +259,27 @@ internal sealed class SettingsWindow : Window
         var translateMouse = NormalizeMouse(_translateMouse.Text);
         var thesaurusMouse = NormalizeMouse(_thesaurusMouse.Text);
 
-        var e1 = ValidateHotkey("Translate shortcut", translateKey, out var k1);
-        var e2 = ValidateHotkey("Thesaurus shortcut", thesaurusKey, out var k2);
-        var e3 = ValidateMouse("Translate mouse shortcut", translateMouse, out var m1);
-        var e4 = ValidateMouse("Thesaurus mouse shortcut", thesaurusMouse, out var m2);
+        var e1 = ValidateHotkey(L.T("Translate shortcut"), translateKey, out var k1);
+        var e2 = ValidateHotkey(L.T("Thesaurus shortcut"), thesaurusKey, out var k2);
+        var e3 = ValidateMouse(L.T("Translate mouse shortcut"), translateMouse, out var m1);
+        var e4 = ValidateMouse(L.T("Thesaurus mouse shortcut"), thesaurusMouse, out var m2);
         var error = e1 ?? e2 ?? e3 ?? e4;
+
+        var my = (_myLanguage.SelectedItem as ComboBoxItem)?.Tag as string ?? "en";
+        var other = (_otherLanguage.SelectedItem as ComboBoxItem)?.Tag as string ?? "he";
+        if (error == null && my == other)
+        {
+            error = L.T("Choose two different languages.");
+        }
 
         if (error == null && k1 != null && k1 == k2)
         {
-            error = "Translate and Thesaurus cannot use the same keyboard shortcut.";
+            error = L.T("Translate and Thesaurus cannot use the same keyboard shortcut.");
         }
 
         if (error == null && m1 != null && m1 == m2)
         {
-            error = "Translate and Thesaurus cannot use the same mouse shortcut.";
+            error = L.T("Translate and Thesaurus cannot use the same mouse shortcut.");
         }
 
         var provider = TranslationProviders.Normalize((_provider.SelectedItem as ComboBoxItem)?.Tag as string);
@@ -255,21 +287,24 @@ internal sealed class SettingsWindow : Window
         var email = _myMemoryEmail.Text.Trim();
         if (error == null && provider == TranslationProviders.Azure && azureKey.Length == 0)
         {
-            error = "Enter an Azure Translator key to use Azure as the main source, or choose Google Translate.";
+            error = L.T("Enter an Azure Translator key to use Azure as the main source, or choose Google Translate.");
         }
 
         if (error == null && email.Length > 0 && (!email.Contains('@') || email.Contains(' ')))
         {
-            error = $"\"{email}\" is not a valid e-mail address.";
+            error = L.F("\"{0}\" is not a valid e-mail address.", email);
         }
 
         if (error != null)
         {
-            MessageBox.Show(this, error, "Milon", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, error, "Milon", MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK, L.BoxOptions);
             return;
         }
 
         var result = _original.Clone();
+        result.MyLanguage = my;
+        result.OtherLanguage = other;
+        result.UiLanguage = (_uiLanguage.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
         result.TranslateHotkey = k1?.ToString() ?? "";
         result.ThesaurusHotkey = k2?.ToString() ?? "";
         result.TranslateMouse = m1?.ToString() ?? "";
@@ -279,7 +314,7 @@ internal sealed class SettingsWindow : Window
         result.RestoreClipboard = _restoreClipboard.IsChecked == true;
         result.CloseWhenClickingOutside = _closeOutside.IsChecked == true;
         result.StartWithWindows = _startup.IsChecked == true;
-        result.Theme = ThemeHelper.Normalize(_theme.SelectedItem as string);
+        result.Theme = ThemeHelper.Normalize((_theme.SelectedItem as ComboBoxItem)?.Tag as string);
         result.PopupStyle = PopupStyles.Parse((_popupStyle.SelectedItem as ComboBoxItem)?.Tag as string).ToString();
         result.AutoConvertNumbers = _autoConvert.IsChecked == true;
         result.HomeCurrency = (_homeCurrency.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
@@ -304,19 +339,19 @@ internal sealed class SettingsWindow : Window
         var key = _azureKey.Password.Trim();
         if (key.Length == 0)
         {
-            MessageBox.Show(this, "Enter the Azure Translator key first.", "Milon", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, L.T("Enter the Azure Translator key first."), "Milon", MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK, L.BoxOptions);
             return;
         }
 
         var label = _testAzure.Content;
         _testAzure.IsEnabled = false;
-        _testAzure.Content = "Testing…";
+        _testAzure.Content = L.T("Testing…");
         try
         {
             using var http = HttpFactory.Create();
             var error = await new AzureTranslatorClient(http).TestAsync(key, _azureRegion.Text.Trim(), CancellationToken.None);
-            MessageBox.Show(this, error ?? "The Azure Translator key works.", "Milon", MessageBoxButton.OK,
-                error == null ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            MessageBox.Show(this, error ?? L.T("The Azure Translator key works."), "Milon", MessageBoxButton.OK,
+                error == null ? MessageBoxImage.Information : MessageBoxImage.Warning, MessageBoxResult.OK, L.BoxOptions);
         }
         finally
         {
@@ -324,6 +359,34 @@ internal sealed class SettingsWindow : Window
             _testAzure.IsEnabled = true;
         }
     }
+
+    private static ComboBox LanguageCombo(IEnumerable<Lang> languages)
+    {
+        var combo = new ComboBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, MaxDropDownHeight = 360, IsTextSearchEnabled = true };
+        foreach (var lang in languages.OrderBy(l => l.EnglishName, StringComparer.Ordinal))
+        {
+            // English name first, so typing a letter jumps to it; the native name helps when the UI is in another language.
+            var text = lang.NativeName == lang.EnglishName ? lang.EnglishName : $"{lang.EnglishName} – {lang.NativeName}";
+            combo.Items.Add(new ComboBoxItem { Content = text, Tag = lang.Code });
+        }
+
+        return combo;
+    }
+
+    private void SelectLanguages(AppSettings s)
+    {
+        Select(_myLanguage, s.My.Code);
+        Select(_otherLanguage, s.Other.Code);
+        var ui = string.IsNullOrWhiteSpace(s.UiLanguage) ? "" : Lang.Find(s.UiLanguage)?.Code ?? "en";
+        Select(_uiLanguage, ui);
+    }
+
+    private static void Select(ComboBox combo, string tag) =>
+        combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as string) == tag)
+            ?? combo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as string) == "en")
+            ?? combo.Items[0];
+
+    private void SelectTheme(string? value) => Select(_theme, ThemeHelper.Normalize(value));
 
     private void SelectPopupStyle(string? value)
     {
@@ -348,12 +411,12 @@ internal sealed class SettingsWindow : Window
 
         if (!HotkeyCombo.TryParse(text, out var parsed))
         {
-            return $"{name}: \"{text}\" is not a valid key combination.";
+            return L.F("{0}: \"{1}\" is not a valid key combination.", name, text);
         }
 
         if (!parsed.IsSafe)
         {
-            return $"{name}: add Ctrl, Alt, Shift or Win to \"{text}\" (only F-keys may be used alone).";
+            return L.F("{0}: add Ctrl, Alt, Shift or Win to \"{1}\" (only F-keys may be used alone).", name, text);
         }
 
         combo = parsed;
@@ -370,12 +433,12 @@ internal sealed class SettingsWindow : Window
 
         if (!MouseTrigger.TryParse(text, out var parsed))
         {
-            return $"{name}: \"{text}\" is not valid. Example: Ctrl+RightClick.";
+            return L.F("{0}: \"{1}\" is not valid. Example: Ctrl+RightClick.", name, text);
         }
 
         if (!parsed.IsSafe)
         {
-            return $"{name}: a plain left/right click would break normal mouse use; add Ctrl, Alt, Shift or Win.";
+            return L.F("{0}: a plain left/right click would break normal mouse use; add Ctrl, Alt, Shift or Win.", name);
         }
 
         trigger = parsed;
@@ -390,10 +453,10 @@ internal sealed class SettingsWindow : Window
 
     private static ComboBox MouseCombo(string value)
     {
-        var combo = new ComboBox { IsEditable = true };
+        var combo = new ComboBox { IsEditable = true, FlowDirection = FlowDirection.LeftToRight };
         foreach (var preset in MousePresets)
         {
-            combo.Items.Add(preset);
+            combo.Items.Add(preset.Length == 0 ? None : preset);
         }
 
         combo.Text = string.IsNullOrWhiteSpace(value) ? None : value;
@@ -419,7 +482,8 @@ internal sealed class SettingsWindow : Window
 
     private static CheckBox Check(string text, bool value) => new()
     {
-        Content = text,
+        // Wraps, because translations are often much longer than the English text.
+        Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
         IsChecked = value,
         Margin = new Thickness(0, 4, 0, 4),
     };
@@ -449,8 +513,9 @@ internal sealed class HotkeyBox : TextBox
         Text = initial;
         IsReadOnly = true;
         IsReadOnlyCaretVisible = false;
+        FlowDirection = FlowDirection.LeftToRight;
         Padding = new Thickness(4, 2, 4, 2);
-        ToolTip = "Click here and press the key combination. Backspace or Delete clears it.";
+        ToolTip = L.T("Click here and press the key combination. Backspace or Delete clears it.");
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)

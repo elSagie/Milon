@@ -5,8 +5,10 @@ namespace Milon;
 
 public static class TextUtil
 {
-    // Google's GET endpoint rejects very long URLs; Hebrew grows ~6x when URL-encoded.
+    // Google's GET endpoint rejects very long URLs; Hebrew grows ~6x when URL-encoded, Chinese or Hindi ~9x.
     public const int MaxChars = 1500;
+    /// <summary>URL-encoded size limit (1,500 Hebrew letters), so 3-byte scripts don't make the URL too long.</summary>
+    public const int MaxEncodedChars = 9000;
 
     private static readonly char[] EdgeChars =
         " \t\r\n.,;:!?()[]{}<>\"'`«»“”„‘’‚…–—-*_/\\|•·".ToCharArray();
@@ -44,7 +46,40 @@ public static class TextUtil
         }
 
         var result = sb.ToString().Trim(EdgeChars);
-        return result.Length > MaxChars ? result[..MaxChars] : result;
+        result = result.Length > MaxChars ? result[..MaxChars] : result;
+        return FitEncoded(result, MaxEncodedChars);
+    }
+
+    /// <summary>Cuts text so its URL-encoded form fits in <paramref name="maxEncoded"/> characters.</summary>
+    public static string FitEncoded(string text, int maxEncoded)
+    {
+        var size = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            int cost;
+            if (char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '~')
+            {
+                cost = 1;
+            }
+            else if (char.IsHighSurrogate(c) && i + 1 < text.Length)
+            {
+                cost = 12;
+                i++;
+            }
+            else
+            {
+                cost = 3 * (c < 0x80 ? 1 : c < 0x800 ? 2 : 3);
+            }
+
+            size += cost;
+            if (size > maxEncoded)
+            {
+                return text[..(cost == 12 ? i - 1 : i)].TrimEnd();
+            }
+        }
+
+        return text;
     }
 
     public static bool IsInvisible(char c) =>
@@ -88,33 +123,15 @@ public static class TextUtil
     public static int WordCount(string text) =>
         text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 
-    /// <summary>Thesaurus data only makes sense for single words and short phrases.</summary>
-    public static bool IsShort(string text) => text.Length <= 60 && WordCount(text) <= 4;
-}
+    /// <summary>
+    /// Thesaurus data only makes sense for single words and short phrases. Chinese, Japanese and Thai don't put spaces
+    /// between words, so for them a short text is a few characters.
+    /// </summary>
+    public static bool IsShort(string text) =>
+        text.Length <= 60 && WordCount(text) <= 4
+        && !(text.Length > 8 && ScriptDetector.Dominant(text) is Script.Han or Script.Kana or Script.Thai or Script.Lao or Script.Khmer or Script.Myanmar);
 
-public static class LanguageDetector
-{
-    /// <summary>Hebrew when Hebrew letters are at least as common as Latin letters, otherwise English.</summary>
-    public static Lang Detect(string? text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return Lang.English;
-        }
-
-        int hebrew = 0, latin = 0;
-        foreach (var c in text)
-        {
-            if (TextUtil.IsHebrewLetter(c))
-            {
-                hebrew++;
-            }
-            else if (c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z'))
-            {
-                latin++;
-            }
-        }
-
-        return hebrew > 0 && hebrew >= latin ? Lang.Hebrew : Lang.English;
-    }
+    /// <summary>Letters of a script, e.g. to tell Arabic glosses from English ones.</summary>
+    public static bool HasLetterOf(string text, Script script) =>
+        text.Any(c => char.IsLetter(c) && ScriptDetector.Of(c) == script);
 }

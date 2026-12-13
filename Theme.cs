@@ -24,10 +24,10 @@ internal static class PopupStyles
 
     public static string DisplayName(PopupStyle style) => style switch
     {
-        PopupStyle.Bridge => "Bridge – colored tiles (default)",
-        PopupStyle.Dictionary => "Dictionary page – serif, paper tones",
-        PopupStyle.Ticket => "Ticket – stub with a language stamp",
-        _ => "Classic – plain and clean (as in 1.0)",
+        PopupStyle.Bridge => L.T("Bridge – colored tiles (default)"),
+        PopupStyle.Dictionary => L.T("Dictionary page – serif, paper tones"),
+        PopupStyle.Ticket => L.T("Ticket – stub with a language stamp"),
+        _ => L.T("Classic – plain and clean (as in 1.0)"),
     };
 }
 
@@ -79,6 +79,65 @@ internal sealed class Skin
     public double ChipRadius { get; private init; }
     public double TagRadius { get; private init; }
     public double MarkRadius { get; private init; }
+
+    // Built-in Windows fonts for scripts Segoe UI doesn't cover (or covers poorly).
+    private static readonly Dictionary<string, FontFamily> ScriptFonts = new(StringComparer.Ordinal);
+
+    /// <summary>Headword font for a language: the style's own fonts for Latin, Greek, Cyrillic and Hebrew, a Windows font for the rest.</summary>
+    public FontFamily FontFor(Lang lang) => lang.Code switch
+    {
+        "zh-TW" => Shared("Microsoft JhengHei UI, Microsoft YaHei UI, Segoe UI"),
+        "ja" => Shared("Yu Gothic UI, Meiryo UI, Segoe UI"),
+        _ => FontFor(lang.IsAuto ? Script.Latin : lang.Script),
+    };
+
+    public FontFamily FontFor(Script script) => script switch
+    {
+        Script.Latin or Script.Greek or Script.Cyrillic or Script.Armenian or Script.Georgian or Script.Other => HeadFont,
+        Script.Hebrew => HebrewFont,
+        Script.Arabic or Script.Thaana => Style == PopupStyle.Dictionary ? Shared("Times New Roman, Segoe UI") : Shared("Segoe UI"),
+        Script.Han => Shared("Microsoft YaHei UI, Segoe UI"),
+        Script.Kana => Shared("Yu Gothic UI, Meiryo UI, Segoe UI"),
+        Script.Hangul => Shared("Malgun Gothic, Segoe UI"),
+        Script.Thai or Script.Lao or Script.Khmer => Shared("Leelawadee UI, Segoe UI"),
+        Script.Myanmar => Shared("Myanmar Text, Segoe UI"),
+        Script.Ethiopic => Shared("Ebrima, Segoe UI"),
+        _ => Shared("Nirmala UI, Segoe UI"), // Indic scripts
+    };
+
+    private static FontFamily Shared(string names)
+    {
+        lock (ScriptFonts)
+        {
+            if (!ScriptFonts.TryGetValue(names, out var family))
+            {
+                family = new FontFamily(names);
+                ScriptFonts[names] = family;
+            }
+
+            return family;
+        }
+    }
+
+    /// <summary>
+    /// Loads the fonts of the user's two languages ahead of time, so the first Chinese, Japanese or Indic popup
+    /// isn't delayed by a font load (about 50–200 ms, once per session).
+    /// </summary>
+    public static void WarmUp(params Lang[] languages)
+    {
+        var skin = Get(PopupStyle.Bridge, dark: false);
+        foreach (var lang in languages.Distinct())
+        {
+            if (lang.Script is Script.Latin or Script.Hebrew)
+            {
+                continue;
+            }
+
+            var typeface = new Typeface(skin.FontFor(lang), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+            var sample = lang.NativeName.Length > 0 ? lang.NativeName : "a";
+            _ = new FormattedText(sample, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 24, Brushes.Black, 1.0).Width;
+        }
+    }
 
     public static Skin Get(PopupStyle style, bool dark)
     {
@@ -196,6 +255,13 @@ internal static class ThemeHelper
     public const string DarkTheme = "Dark";
 
     public static readonly string[] Choices = { FollowWindows, LightTheme, DarkTheme };
+
+    public static string DisplayName(string choice) => choice switch
+    {
+        DarkTheme => L.T("Dark"),
+        LightTheme => L.T("Light"),
+        _ => L.T("System"),
+    };
 
     public static string Normalize(string? value) =>
         string.Equals(value, DarkTheme, StringComparison.OrdinalIgnoreCase) ? DarkTheme

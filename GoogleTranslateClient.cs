@@ -35,12 +35,12 @@ public sealed class GoogleTranslateClient
             // 429 = too many requests; Google's "unusual traffic" page can also come back as 503.
             if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
             {
-                throw new RateLimitedException("Google Translate is temporarily limiting requests. Please wait a minute and try again.");
+                throw new RateLimitedException(L.T("Google Translate is temporarily limiting requests. Please wait a minute and try again."));
             }
 
             if (!response.IsSuccessStatusCode)
             {
-                throw new TranslationException($"Google Translate returned HTTP {(int)response.StatusCode}.");
+                throw new TranslationException(L.F("Google Translate returned HTTP {0}.", (int)response.StatusCode));
             }
 
             json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -55,7 +55,7 @@ public sealed class GoogleTranslateClient
         }
         catch (Exception ex)
         {
-            throw new TranslationException("Could not reach Google Translate. Check your internet connection or proxy.", ex);
+            throw new TranslationException(L.T("Could not reach Google Translate. Check your internet connection or proxy."), ex);
         }
 
         try
@@ -64,7 +64,7 @@ public sealed class GoogleTranslateClient
         }
         catch (JsonException ex)
         {
-            throw new TranslationException("Google Translate returned an unexpected response.", ex);
+            throw new TranslationException(L.T("Google Translate returned an unexpected response."), ex);
         }
     }
 

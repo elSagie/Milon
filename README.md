@@ -2,10 +2,11 @@
 
 **English** · [עברית](<מילון - קרא-אותי.md>)
 
-**Milon** (מילון, "dictionary") is a small Windows tray utility, in the spirit of Babylon. It translates **Hebrew ⇄ English** on click,
-shows a **thesaurus** for both languages and **converts** prices and measurements like Windows Calculator.
+**Milon** (מילון, "dictionary") is a small Windows tray utility, in the spirit of Babylon. It translates between
+**any two languages** on click (Hebrew ⇄ English out of the box), shows a **thesaurus** and **converts** prices and
+measurements like Windows Calculator. Its UI is available in 21 languages.
 
-Current version: **1.4** (see [CHANGELOG](CHANGELOG.md)).
+Current version: **2.0** (see [CHANGELOG](CHANGELOG.md)).
 
 <img src="design/snapshots/Bridge-light-translate.png" alt="Milon popup: 'happy' translated to Hebrew, Bridge style" width="440">
 
@@ -31,13 +32,43 @@ Download the latest **Milon-x.y-x64.msi** from the [Releases](../../releases) pa
 
 All four shortcuts can be changed (or disabled) in **Settings** (tray icon → Settings…, or the gear in the popup).
 
-* The language is detected automatically; Hebrew is translated to English and English to Hebrew.
-* **Translate mode** shows the translation, transliteration, dictionary meanings (with back-translations),
-  synonyms in the source language and synonyms of the translation in the target language.
-* **Thesaurus mode** shows synonyms in the same language, plus antonyms and definitions for English.
+* The direction is automatic: text in **My language** is translated into the **Other language**, and text in the Other
+  language (or any third language) into My language. See [Languages](#languages).
+* **Translate mode** shows the translation, transliteration (for non-Latin scripts), dictionary meanings (with
+  back-translations), synonyms in the source language and, when English is one side, synonyms of the translation.
+* **Thesaurus mode** shows synonyms in the same language, plus antonyms for English and definitions where available.
 * Click any word in the popup to look it up. Use **←** (or Alt+Left) to go back and the pin to keep the popup open.
+* Click the **language name** in either half of the frame to correct the source language or translate into another one.
 * The footer names the service that answered (e.g. *Translation source: Google Translate*) and has links that open the text
-  in Morfix, Google Translate or Thesaurus.com.
+  in Google Translate, Morfix (when Hebrew is involved), Thesaurus.com (English) or Wiktionary.
+
+## Languages
+
+**Settings → Languages** sets the language pair, like Babylon:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| **My language** | Your Windows display language (Hebrew when upgrading from 1.x) | Everything you look up that isn't in My language is translated into it |
+| **Translate into** | English (Hebrew if My language is English) | Text in My language is translated into this language |
+| **Milon's language** | Same as My language (English when upgrading from 1.x) | The language of the menus, popup and settings |
+
+* **Coverage:** every language Google Translate supports (~130). The 20 most-spoken languages plus Hebrew have full
+  support: English, Chinese, Hindi, Spanish, Arabic, French, Bengali, Portuguese, Russian, Indonesian, Urdu, German,
+  Japanese, Marathi, Telugu, Turkish, Tamil, Vietnamese, Korean, Italian and Hebrew. Full support means tuned
+  detection, a Windows font for the script and a UI translation.
+* **Detection is local and instant:** the script (Hebrew, Cyrillic, Devanagari, kana…) decides most cases. Languages
+  that share a script are told apart by their typical letters and most common words (`¿Dónde está?` is Spanish).
+  When it's unclear (a single word like `casa`), Google detects the language in the same request. Only if the text
+  turns out to be in the target language is it sent once more, the other way.
+* **What you get per pair:** with English on one side, you get the full dictionary, synonyms on both sides and
+  definitions. Pairs without English (e.g. Spanish → Hebrew) get the translation and source-language synonyms. For
+  those synonyms Milon makes one extra request into English, in parallel, so the popup isn't slower, but it uses
+  Google's free quota a little faster. Antonyms are English only.
+* **Right-to-left:** Hebrew, Arabic, Urdu, Persian and other right-to-left text is shown right to left. With a Hebrew,
+  Arabic or Urdu UI the whole popup and Settings window are mirrored.
+* **UI translations:** the English text is the source; the other 20 languages are machine translations
+  (`i18n\<code>.json`, Hebrew corrected by hand) and are open to review. Currency names come from Windows and stay
+  in English.
 
 ## Converter
 
@@ -100,9 +131,9 @@ and switches live when you change it.
 
 ## Data sources
 
-* Translation, dictionary, English synonyms and definitions come from the Google Translate web endpoint (free, no key).
+* Translation, dictionary, synonyms and definitions come from the Google Translate web endpoint (free, no key).
 * Extra English synonyms and antonyms come from [Datamuse](https://www.datamuse.com/api/) (free, no key).
-* Hebrew synonyms are derived from Hebrew words that share English meanings with the looked-up word
+* Synonyms in other languages are derived from words that share English meanings with the looked-up word
   (Thesaurus mode also expands through the top two English meanings).
 * Exchange rates come from [ExchangeRate-API](https://www.exchangerate-api.com) (`open.er-api.com`, free, no key, updated daily).
   [fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) is the fallback.
@@ -119,14 +150,15 @@ which has no dictionary or synonym data. Milon handles the limit instead:
 * **Cool-down:** after Google refuses, Milon stops asking it for 2 minutes (doubling up to 30 minutes while it keeps refusing).
 * **Backup sources**, used automatically in this order:
   1. **Azure Translator**, if you add your own key in **Settings → Translation sources**.
-     The free F0 tier includes 2 million characters a month, with Hebrew ⇄ English dictionary lookups.
-     You can also make Azure the main source.
+     The free F0 tier includes 2 million characters a month. It translates every language; dictionary lookups work
+     between English and about 50 languages (including Hebrew). You can also make Azure the main source.
   2. **[Wiktionary](https://en.wiktionary.org)** through [freedictionaryapi.com](https://freedictionaryapi.com) (free, no key,
-     1,000 requests an hour) for single words and short phrases: English meanings of Hebrew words, and English definitions,
-     synonyms and Hebrew translations. Inflected and prefixed Hebrew words (הלכתי, בבית) are looked up by their base form.
+     1,000 requests an hour) for single words and short phrases when English is one side: English meanings of words in
+     other languages, and English definitions, synonyms and translations. Inflected words (הלכתי, casas) and prefixed
+     Hebrew words (בבית) are looked up by their base form.
      Wiktionary content is [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the popup links to the source page.
-  3. **[MyMemory](https://mymemory.translated.net)** (free, no key) for sentences, and for English words Wiktionary
-     can't translate. It allows 5,000 characters a day, or 50,000 if you enter an e-mail address in Settings.
+  3. **[MyMemory](https://mymemory.translated.net)** (free, no key) for sentences, for pairs without English, and for
+     words Wiktionary can't translate. It allows 5,000 characters a day, or 50,000 if you enter an e-mail address in Settings.
 * The popup footer shows which source answered (e.g. *Translation sources: Wiktionary · MyMemory*). You only get an error if every source fails.
 
 #### Getting a free Azure Translator key
@@ -149,14 +181,20 @@ dotnet build -c Release
 .\build-installer.ps1                                # dist\Milon-<version>-x64.msi
 ```
 
-* **`build-installer.ps1`:** publishes a self-contained single-file `Milon.exe`, runs the offline self-test and builds the MSI.
+* **`build-installer.ps1`:** checks the UI string tables, publishes a self-contained single-file `Milon.exe`, runs the
+  offline self-test and builds the MSI.
   The MSI is built with [WiX Toolset](https://wixtoolset.org) v5, which `dotnet build` downloads automatically.
   The installer sources are in `installer\`. The app icon `assets\Milon.ico` is drawn by `IconFactory.cs`; after changing
   the design, recreate it with `Milon.exe --export-icon assets\Milon.ico` (or delete it and run the script again).
 * **CI:** GitHub Actions builds the MSI on every push to `main` (see `.github/workflows/ci.yml`).
 * **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md` and both READMEs, build, then run
   `gh release create vX.Y dist\Milon-X.Y-x64.msi`. Newer MSIs upgrade older installs in place.
-* **Self-test:** also renders every popup style off-screen. `--snapshots <folder>` saves them as PNGs.
+* **Self-test:** also renders every popup style off-screen, and the popup and Settings window in all 21 UI languages
+  (checking that nothing is cut off). `--snapshots <folder>` saves them as PNGs.
+* **UI strings:** user-visible text is written in English inside `L.T("…")` / `L.F("…", args)` (see `Localization.cs`).
+  After adding or changing strings, run `./i18n/Update-Strings.ps1 -Translate`: it updates the English catalog
+  (`i18n\en.json`) and machine-translates the new strings into the other 20 languages (marked `"reviewed": false`).
+  Without `-Translate` it only reports what's missing; `-Check` fails the build when a table is out of date.
 
 ### Files
 
@@ -170,6 +208,9 @@ dotnet build -c Release
 * Apps running as administrator can't be read unless Milon also runs as administrator.
 * Text inside images and PDFs rendered as images isn't detected yet (OCR is planned).
 * Unit recognition covers common English and Hebrew spellings. Use the drop-downs for anything it doesn't recognize.
+* Pairs without English have no dictionary entries (Google doesn't provide them) and, when Google limits requests,
+  only a MyMemory translation.
+* UI translations other than English are machine-made (Hebrew corrected by hand); corrections are welcome.
 
 ## Roadmap
 

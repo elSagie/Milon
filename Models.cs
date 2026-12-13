@@ -1,31 +1,10 @@
 namespace Milon;
 
-public enum Lang
-{
-    English,
-    Hebrew,
-}
-
 public enum LookupMode
 {
     Translate,
     Thesaurus,
     Convert,
-}
-
-public static class LangExtensions
-{
-    public static Lang Other(this Lang lang) => lang == Lang.Hebrew ? Lang.English : Lang.Hebrew;
-
-    // Google still uses the legacy ISO code "iw" for Hebrew.
-    public static string GoogleCode(this Lang lang) => lang == Lang.Hebrew ? "iw" : "en";
-
-    /// <summary>ISO 639-1 code ("he"), used by every service except Google.</summary>
-    public static string IsoCode(this Lang lang) => lang == Lang.Hebrew ? "he" : "en";
-
-    public static string DisplayName(this Lang lang) => lang == Lang.Hebrew ? "עברית" : "English";
-
-    public static bool IsRtl(this Lang lang) => lang == Lang.Hebrew;
 }
 
 public sealed record DictionaryTerm(string Word, IReadOnlyList<string> BackTranslations, double Score);
@@ -72,11 +51,14 @@ public sealed class LookupResult
 {
     public LookupMode Mode { get; init; }
     public string Query { get; init; } = "";
-    public Lang Source { get; init; }
-    public Lang Target { get; init; }
+    /// <summary>The detected or chosen source language (<see cref="Lang.Auto"/> if no source could tell).</summary>
+    public Lang Source { get; init; } = Lang.English;
+    public Lang Target { get; init; } = Lang.Hebrew;
     public string Translation { get; init; } = "";
-    /// <summary>Romanization of whichever side is Hebrew.</summary>
-    public string? Transliteration { get; init; }
+    /// <summary>Romanization of the looked-up text (only for non-Latin scripts).</summary>
+    public string? SourceTransliteration { get; init; }
+    /// <summary>Romanization of the translation (only for non-Latin scripts).</summary>
+    public string? TargetTransliteration { get; init; }
     public IReadOnlyList<DictionaryGroup> Dictionary { get; init; } = Array.Empty<DictionaryGroup>();
     public IReadOnlyList<DefinitionGroup> Definitions { get; init; } = Array.Empty<DefinitionGroup>();
     public IReadOnlyList<WordGroup> SourceSynonyms { get; set; } = Array.Empty<WordGroup>();

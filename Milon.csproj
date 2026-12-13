@@ -12,10 +12,10 @@
     <RootNamespace>Milon</RootNamespace>
     <StartupObject>Milon.Program</StartupObject>
     <!-- Major.Minor (e.g. 1.3); add a third part only for a hotfix (1.3.1). -->
-    <Version>1.4</Version>
+    <Version>2.0</Version>
     <Product>Milon</Product>
     <AssemblyTitle>Milon</AssemblyTitle>
-    <Description>Hebrew/English on-click translator, thesaurus and unit/currency converter</Description>
+    <Description>On-click translator for any language, thesaurus and unit/currency converter</Description>
     <Authors>Eli Sagie</Authors>
     <Company>Eli Sagie</Company>
     <Copyright>Copyright © 2026 Eli Sagie</Copyright>
@@ -40,6 +40,11 @@
     <!-- Keep the installer project and build output out of the app's compilation. -->
     <Compile Remove="installer\**;publish\**;dist\**" />
     <None Remove="installer\**;publish\**;dist\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- UI translations (see Localization.cs and i18n\Update-Strings.ps1); loaded on demand from the exe. -->
+    <EmbeddedResource Include="i18n\*.json" LogicalName="Milon.i18n.%(Filename).json" />
   </ItemGroup>
 
 </Project>

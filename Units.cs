@@ -20,8 +20,22 @@ public enum UnitCategory
 
 public static class UnitCategoryExtensions
 {
-    public static string DisplayName(this UnitCategory category) =>
-        category == UnitCategory.WeightMass ? "Weight and Mass" : category.ToString();
+    public static string DisplayName(this UnitCategory category) => category switch
+    {
+        UnitCategory.Currency => L.T("Currency"),
+        UnitCategory.Volume => L.T("Volume"),
+        UnitCategory.Length => L.T("Length"),
+        UnitCategory.WeightMass => L.T("Weight and Mass"),
+        UnitCategory.Temperature => L.T("Temperature"),
+        UnitCategory.Energy => L.T("Energy"),
+        UnitCategory.Area => L.T("Area"),
+        UnitCategory.Speed => L.T("Speed"),
+        UnitCategory.Time => L.T("Time"),
+        UnitCategory.Power => L.T("Power"),
+        UnitCategory.Data => L.T("Data"),
+        UnitCategory.Pressure => L.T("Pressure"),
+        _ => L.T("Angle"),
+    };
 }
 
 /// <summary>
@@ -51,14 +65,17 @@ public sealed class UnitDef
     public IReadOnlyList<string> Aliases { get; }
 
     /// <summary>Short label shown after numbers (symbol, currency code or name).</summary>
-    public string ShortLabel => Symbol.Length > 0 ? Symbol : Name;
+    public string ShortLabel => Symbol.Length > 0 ? Symbol : DisplayName;
+
+    /// <summary>The name in the UI language (currency names come from Windows and stay in English).</summary>
+    public string DisplayName => Category == UnitCategory.Currency ? Name : L.T(Name);
 
     public double ToBase(double value) => (value + Offset) * Factor;
 
     public double FromBase(double value) => value / Factor - Offset;
 
     // Combo boxes display this; currency codes come first so typing a code jumps to it.
-    public override string ToString() => Category == UnitCategory.Currency ? $"{Id} – {Name}" : Name;
+    public override string ToString() => Category == UnitCategory.Currency ? $"{Id} – {Name}" : DisplayName;
 }
 
 /// <summary>The physical units of Windows Calculator's converters (currencies are loaded at runtime).</summary>

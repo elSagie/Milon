@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -37,6 +37,7 @@ internal sealed class PopupWindow : Window
 
     private readonly List<Button> _iconButtons = new();
     private readonly Border _header;
+    private readonly DockPanel _headerPanel;
     private readonly Border _brandMark;
     private readonly TextBlock _brandMarkText;
     private readonly TextBlock _brandText;
@@ -59,13 +60,16 @@ internal sealed class PopupWindow : Window
     private readonly Action<UnitCategory, string, string> _converterChanged;
     private readonly StackPanel _body;
     private readonly TextBlock _footer;
-    private readonly Stack<(string Text, LookupMode Mode)> _history = new();
+    private readonly Stack<(string Text, LookupMode Mode, Lang? From, Lang? To)> _history = new();
 
     private CancellationTokenSource? _cts;
     private LookupResult? _current;
     private string _currentText = "";
     private LookupMode _mode = LookupMode.Translate;
     private Lang _sourceLang = Lang.English;
+    // Languages picked in the popup for the current text (null = automatic).
+    private Lang? _from;
+    private Lang? _to;
     private POINT _anchor;
     private bool _pinned;
     private bool _userMoved;
@@ -116,10 +120,12 @@ internal sealed class PopupWindow : Window
         Top = -10000;
         FontSize = 13;
         UseLayoutRounding = true;
+        // Hebrew, Arabic and Urdu UIs mirror the whole card: the source half is on the right.
+        FlowDirection = L.Flow;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
         // Header: [back] [מ Milon] ........ [Translate Thesaurus Convert] [pin copy settings close]
-        _back = IconButton("\uE72B", "Back (Alt+Left)", (_, _) => GoBack());
+        _back = IconButton(L.IsRtl ? "\uE72A" : "\uE72B", L.T("Back (Alt+Left)"), (_, _) => GoBack());
         _brandMarkText = new TextBlock
         {
             Text = "מ",
@@ -147,11 +153,11 @@ internal sealed class PopupWindow : Window
 
         _tabs = new[]
         {
-            (TextButton("Translate (Hebrew ⇄ English)", (_, _) => SwitchMode(LookupMode.Translate)), LookupMode.Translate, "Translate"),
-            (TextButton("Synonyms in the same language", (_, _) => SwitchMode(LookupMode.Thesaurus)), LookupMode.Thesaurus, "Thesaurus"),
-            (TextButton("Currency and unit converter (like Windows Calculator)", (_, _) => SwitchMode(LookupMode.Convert)), LookupMode.Convert, "Convert"),
+            (TextButton("", (_, _) => SwitchMode(LookupMode.Translate)), LookupMode.Translate, L.T("Translate")),
+            (TextButton(L.T("Synonyms in the same language"), (_, _) => SwitchMode(LookupMode.Thesaurus)), LookupMode.Thesaurus, L.T("Thesaurus")),
+            (TextButton(L.T("Currency and unit converter (like Windows Calculator)"), (_, _) => SwitchMode(LookupMode.Convert)), LookupMode.Convert, L.T("Convert")),
         };
-        _pin = IconButton("\uE718", "Pin: keep the window open", (_, _) => TogglePin());
+        _pin = IconButton("\uE718", L.T("Pin: keep the window open"), (_, _) => TogglePin());
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         foreach (var tab in _tabs)
@@ -161,9 +167,9 @@ internal sealed class PopupWindow : Window
 
         right.Children.Add(new Border { Width = 8 });
         right.Children.Add(_pin);
-        right.Children.Add(IconButton("\uE8C8", "Copy result (Ctrl+C)", (_, _) => CopyTranslation()));
-        right.Children.Add(IconButton("\uE713", "Settings", (_, _) => _openSettings()));
-        right.Children.Add(IconButton("\uE8BB", "Close (Esc)", (_, _) => Hide()));
+        right.Children.Add(IconButton("\uE8C8", L.T("Copy result (Ctrl+C)"), (_, _) => CopyTranslation()));
+        right.Children.Add(IconButton("\uE713", L.T("Settings"), (_, _) => _openSettings()));
+        right.Children.Add(IconButton("\uE8BB", L.T("Close (Esc)"), (_, _) => Hide()));
 
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         left.Children.Add(_back);
@@ -171,6 +177,7 @@ internal sealed class PopupWindow : Window
         left.Children.Add(_brandText);
 
         var headerPanel = new DockPanel { LastChildFill = true };
+        _headerPanel = headerPanel;
         DockPanel.SetDock(right, Dock.Right);
         headerPanel.Children.Add(right);
         headerPanel.Children.Add(left);
@@ -211,13 +218,14 @@ internal sealed class PopupWindow : Window
             TextWrapping = TextWrapping.Wrap,
             MinWidth = 60,
             FocusVisualStyle = null,
-            ToolTip = "Type a word or sentence and press Enter",
+            ToolTip = L.T("Type a word or sentence and press Enter"),
         };
         _queryHint = new TextBlock
         {
-            Text = "Type a word…",
+            Text = L.T("Type a word…"),
             IsHitTestVisible = false,
             VerticalAlignment = VerticalAlignment.Top,
+            FlowDirection = L.Flow,
         };
         _queryHost = new Grid();
         _queryHost.Children.Add(_queryHint);
@@ -315,26 +323,28 @@ internal sealed class PopupWindow : Window
 
     public static string UsageText(AppSettings s)
     {
-        static string Or(string v) => string.IsNullOrWhiteSpace(v) ? "(off)" : v;
+        static string Or(string v) => string.IsNullOrWhiteSpace(v) ? L.T("(off)") : v;
         var mouse = s.MouseTriggersEnabled;
-        return $"Translate: select text and press {Or(s.TranslateHotkey)}"
-            + (mouse ? $", or {Or(s.TranslateMouse)} on a word." : ".")
+        return (mouse
+                ? L.F("Translate: select text and press {0}, or {1} on a word.", Or(s.TranslateHotkey), Or(s.TranslateMouse))
+                : L.F("Translate: select text and press {0}.", Or(s.TranslateHotkey)))
             + Environment.NewLine
-            + $"Thesaurus: {Or(s.ThesaurusHotkey)}"
-            + (mouse ? $", or {Or(s.ThesaurusMouse)}." : ".")
+            + (mouse
+                ? L.F("Thesaurus: {0}, or {1}.", Or(s.ThesaurusHotkey), Or(s.ThesaurusMouse))
+                : L.F("Thesaurus: {0}.", Or(s.ThesaurusHotkey)))
             + Environment.NewLine
             + (s.AutoConvertNumbers
-                ? "Convert: the same shortcuts on a number, price or measurement (e.g. $25, 5 km, 72°F)."
-                : "Convert: open the Convert tab.")
+                ? L.T("Convert: the same shortcuts on a number, price or measurement (e.g. $25, 5 km, 72°F).")
+                : L.T("Convert: open the Convert tab."))
             + Environment.NewLine
-            + "You can also type a word in the frame above and press Enter.";
+            + L.T("You can also type a word in the frame above and press Enter.");
     }
 
     public void ShowLookup(string text, LookupMode mode, POINT anchor)
     {
         _history.Clear();
         PrepareShow(anchor);
-        StartLookup(text, mode);
+        StartLookup(text, mode, null, null);
     }
 
     public void ShowPrompt(POINT anchor, string? message)
@@ -343,6 +353,8 @@ internal sealed class PopupWindow : Window
         _cts?.Cancel();
         _current = null;
         _currentText = "";
+        _from = null;
+        _to = null;
         if (_mode == LookupMode.Convert)
         {
             _mode = LookupMode.Translate;
@@ -454,18 +466,18 @@ internal sealed class PopupWindow : Window
     {
         if (_currentText.Length > 0)
         {
-            _history.Push((_currentText, _mode));
+            _history.Push((_currentText, _mode, _from, _to));
         }
 
-        StartLookup(text, mode);
+        StartLookup(text, mode, null, null);
     }
 
     private void GoBack()
     {
         if (_history.Count > 0)
         {
-            var (text, mode) = _history.Pop();
-            StartLookup(text, mode);
+            var (text, mode, from, to) = _history.Pop();
+            StartLookup(text, mode, from, to);
         }
     }
 
@@ -474,7 +486,7 @@ internal sealed class PopupWindow : Window
         var text = _currentText.Length > 0 ? _currentText : _queryBox.Text.Trim();
         if (mode == LookupMode.Convert || text.Length > 0)
         {
-            StartLookup(text, mode);
+            StartLookup(text, mode, _from, _to);
             return;
         }
 
@@ -509,9 +521,11 @@ internal sealed class PopupWindow : Window
         }
     }
 
-    private async void StartLookup(string text, LookupMode mode)
+    private async void StartLookup(string text, LookupMode mode, Lang? from, Lang? to)
     {
         _cts?.Cancel();
+        _from = from;
+        _to = to;
         if (mode == LookupMode.Convert)
         {
             _cts = null;
@@ -529,12 +543,12 @@ internal sealed class PopupWindow : Window
         _currentText = TextUtil.Clean(text);
         _current = null;
         _queryBox.Text = _currentText;
-        RenderPending(mode == LookupMode.Translate ? "Translating…" : "Looking up…", null);
+        RenderPending(mode == LookupMode.Translate ? L.T("Translating…") : L.T("Looking up…"), null);
         ScheduleReposition();
 
         try
         {
-            var result = await _service.LookupAsync(text, mode, cts.Token);
+            var result = await _service.LookupAsync(text, mode, cts.Token, from, to);
             if (_cts != cts)
             {
                 return;
@@ -547,7 +561,7 @@ internal sealed class PopupWindow : Window
         {
             if (_cts == cts)
             {
-                RenderPending("—", "The lookup timed out. Check your internet connection and try again.");
+                RenderPending("—", L.T("The lookup timed out. Check your internet connection and try again."));
             }
         }
         catch (TranslationException ex)
@@ -562,11 +576,30 @@ internal sealed class PopupWindow : Window
             AppPaths.Log("Lookup failed.", ex);
             if (_cts == cts)
             {
-                RenderPending("—", "Unexpected error: " + ex.Message);
+                RenderPending("—", L.F("Unexpected error: {0}", ex.Message));
             }
         }
 
         ScheduleReposition();
+    }
+
+    /// <summary>The direction the current text will be translated in (before the lookup answers).</summary>
+    private (Lang Source, Lang Target) Direction(string text)
+    {
+        var settings = _settings();
+        var (source, target) = DirectionResolver.Resolve(text, settings.My, settings.Other);
+        if (_from != null)
+        {
+            source = _from;
+            target = _from == settings.My ? settings.Other : settings.My;
+        }
+
+        if (_to != null)
+        {
+            target = _to;
+        }
+
+        return (source, target);
     }
 
     // ---- translate / thesaurus rendering ----
@@ -575,14 +608,14 @@ internal sealed class PopupWindow : Window
     {
         _rerender = () => RenderPrompt(message);
         _body.Children.Clear();
-        var lang = LanguageDetector.Detect(_queryBox.Text);
-        _sourceLang = lang;
+        var (source, target) = Direction(_queryBox.Text);
+        _sourceLang = source;
 
         _body.Children.Add(Frame(
-            SourceSpec(lang, null, null),
-            new SideSpec(Code(lang.Other()), lang.Other().DisplayName(), Pending("Press Enter"), Flow(lang.Other())),
+            SourceSpec(source, null, null),
+            TargetSpec(target, Pending(L.T("Press Enter"))),
             stacked: false,
-            ArrowBadge(lang, stacked: false),
+            ArrowBadge(source, target, stacked: false),
             out _));
 
         if (message != null)
@@ -600,15 +633,15 @@ internal sealed class PopupWindow : Window
     {
         _rerender = () => RenderPending(placeholder, error);
         _body.Children.Clear();
-        var lang = LanguageDetector.Detect(_currentText);
-        _sourceLang = lang;
+        var (source, target) = Direction(_currentText);
+        _sourceLang = source;
         var stacked = IsStacked(_currentText, "");
 
         _body.Children.Add(Frame(
-            SourceSpec(lang, null, null),
-            new SideSpec(Code(lang.Other()), lang.Other().DisplayName(), Pending(placeholder), Flow(lang.Other())),
+            SourceSpec(source, null, null),
+            TargetSpec(target, Pending(placeholder)),
             stacked,
-            ArrowBadge(lang, stacked),
+            ArrowBadge(source, target, stacked),
             out _));
 
         if (error != null)
@@ -637,43 +670,38 @@ internal sealed class PopupWindow : Window
             .ToList();
         var stacked = IsStacked(r.Query, translation);
 
-        // Transliteration belongs to whichever side is Hebrew.
-        var sourceNote = r.Source == Lang.Hebrew ? r.Transliteration : null;
-        var targetNote = r.Source == Lang.English ? r.Transliteration : null;
-
         _body.Children.Add(Frame(
-            SourceSpec(r.Source, sourceNote, null),
-            new SideSpec(Code(r.Target), r.Target.DisplayName(), TargetHeadword(translation, r.Target), Flow(r.Target),
-                targetNote, alts.Count > 0 ? alts : null),
+            SourceSpec(r.Source, r.SourceTransliteration, null),
+            TargetSpec(r.Target, TargetHeadword(translation, r.Target), r.TargetTransliteration, alts.Count > 0 ? alts : null),
             stacked,
-            ArrowBadge(r.Source, stacked),
+            ArrowBadge(r.Source, r.Target, stacked),
             out _));
 
         if (r.Mode == LookupMode.Translate)
         {
             RenderDictionary(r, compact: false);
-            RenderSynonyms($"Synonyms · {r.Source.DisplayName()}", r.SourceSynonyms, r.Source, null);
+            RenderSynonyms(L.F("Synonyms · {0}", r.Source.DisplayName()), r.SourceSynonyms, r.Source, null);
             if (r.TargetSynonymsFor != null)
             {
                 RenderSynonyms(
-                    $"Synonyms of “{r.TargetSynonymsFor}” · {r.Target.DisplayName()}",
+                    L.F("Synonyms of “{0}” · {1}", r.TargetSynonymsFor, r.Target.DisplayName()),
                     r.TargetSynonyms, r.Target, null);
             }
 
             if (r.IsShortText && r.Dictionary.Count == 0 && r.SourceSynonyms.Count == 0)
             {
-                _body.Children.Add(Small("No dictionary entries for this text.", italic: true));
+                _body.Children.Add(Small(L.T("No dictionary entries for this text."), italic: true));
             }
         }
         else
         {
             RenderSynonyms(
-                $"Synonyms · {r.Source.DisplayName()}", r.SourceSynonyms, r.Source,
-                r.IsShortText ? "No synonyms found for this text." : null);
+                L.F("Synonyms · {0}", r.Source.DisplayName()), r.SourceSynonyms, r.Source,
+                r.IsShortText ? L.T("No synonyms found for this text.") : null);
 
             if (r.Antonyms.Count > 0)
             {
-                _body.Children.Add(SectionTitle("Antonyms"));
+                _body.Children.Add(SectionTitle(L.T("Antonyms")));
                 _body.Children.Add(Chips(r.Antonyms, r.Source, null, neutral: true));
             }
 
@@ -697,7 +725,7 @@ internal sealed class PopupWindow : Window
             return;
         }
 
-        _body.Children.Add(SectionTitle(compact ? $"Translations · {r.Target.DisplayName()}" : "Dictionary"));
+        _body.Children.Add(SectionTitle(compact ? L.F("Translations · {0}", r.Target.DisplayName()) : L.T("Dictionary")));
         foreach (var group in r.Dictionary)
         {
             _body.Children.Add(PosLabel(group.PartOfSpeech));
@@ -760,7 +788,7 @@ internal sealed class PopupWindow : Window
             return;
         }
 
-        _body.Children.Add(SectionTitle("Definitions"));
+        _body.Children.Add(SectionTitle(L.T("Definitions")));
         foreach (var group in r.Definitions)
         {
             _body.Children.Add(PosLabel(group.PartOfSpeech));
@@ -799,19 +827,18 @@ internal sealed class PopupWindow : Window
         var text = r?.Query ?? TextUtil.Clean(_queryBox.Text);
         if (text.Length == 0)
         {
-            _footer.Inlines.Add(new Run("Esc closes · Enter looks up the typed text"));
+            _footer.Inlines.Add(new Run(L.T("Esc closes · Enter looks up the typed text")));
             return;
         }
 
-        var source = r?.Source ?? LanguageDetector.Detect(text);
-        var target = source.Other();
+        var (source, target) = r == null ? Direction(text) : (r.Source, r.Target);
         var escaped = Uri.EscapeDataString(text);
 
         // Names the service(s) that answered: Google, the user's Azure key or the backup sources.
         var sources = r == null ? new List<string>() : r.Sources.ToList();
         if (sources.Count > 0)
         {
-            _footer.Inlines.Add(new Run(sources.Count == 1 ? "Translation source: " : "Translation sources: "));
+            _footer.Inlines.Add(new Run(sources.Count == 1 ? L.T("Translation source:") + " " : L.T("Translation sources:") + " "));
             for (var i = 0; i < sources.Count; i++)
             {
                 if (i > 0)
@@ -823,7 +850,7 @@ internal sealed class PopupWindow : Window
                 {
                     // Wiktionary content is CC BY-SA: credit it and link to the page.
                     var link = Link(SourceNames.Wiktionary, r!.WiktionaryUrl ?? $"https://en.wiktionary.org/wiki/{escaped}");
-                    link.ToolTip = "Dictionary data from Wiktionary (CC BY-SA 4.0), via freedictionaryapi.com";
+                    link.ToolTip = L.T("Dictionary data from Wiktionary (CC BY-SA 4.0), via freedictionaryapi.com");
                     _footer.Inlines.Add(link);
                 }
                 else
@@ -835,16 +862,27 @@ internal sealed class PopupWindow : Window
             _footer.Inlines.Add(new LineBreak());
         }
 
-        _footer.Inlines.Add(new Run("Open in: "));
-        _footer.Inlines.Add(Link("Morfix", $"https://www.morfix.co.il/{escaped}"));
-        _footer.Inlines.Add(new Run("  ·  "));
+        var isShort = TextUtil.IsShort(text);
+        _footer.Inlines.Add(new Run(L.T("Open in:") + " "));
+        if (source == Lang.Hebrew || target == Lang.Hebrew)
+        {
+            _footer.Inlines.Add(Link("Morfix", $"https://www.morfix.co.il/{escaped}"));
+            _footer.Inlines.Add(new Run("  ·  "));
+        }
+
         _footer.Inlines.Add(Link(
             "Google Translate",
             $"https://translate.google.com/?sl={source.GoogleCode()}&tl={target.GoogleCode()}&text={escaped}&op=translate"));
-        if (source == Lang.English && TextUtil.IsShort(text))
+        if (source == Lang.English && isShort)
         {
             _footer.Inlines.Add(new Run("  ·  "));
             _footer.Inlines.Add(Link("Thesaurus.com", $"https://www.thesaurus.com/browse/{escaped}"));
+        }
+        else if (isShort && !source.IsAuto && source != Lang.Hebrew && !sources.Contains(SourceNames.Wiktionary))
+        {
+            // English Wiktionary has entries for words of every language.
+            _footer.Inlines.Add(new Run("  ·  "));
+            _footer.Inlines.Add(Link("Wiktionary", $"https://en.wiktionary.org/wiki/{escaped}#{Uri.EscapeDataString(source.EnglishName.Split(' ')[0])}"));
         }
     }
 
@@ -894,6 +932,8 @@ internal sealed class PopupWindow : Window
     private void UpdateChrome()
     {
         _back.Visibility = _history.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var settings = _settings();
+        _tabs[0].Button.ToolTip = L.F("Translate ({0} ⇄ {1})", settings.My.DisplayName(), settings.Other.DisplayName());
         foreach (var (button, mode, _) in _tabs)
         {
             var on = mode == _mode;
@@ -908,9 +948,9 @@ internal sealed class PopupWindow : Window
     private void StyleQueryBox()
     {
         var text = _queryBox.Text;
-        var lang = LanguageDetector.Detect(text);
-        _queryBox.FlowDirection = Flow(lang);
-        _queryBox.FontFamily = FontFor(lang);
+        var script = ScriptDetector.Dominant(text);
+        _queryBox.FlowDirection = ScriptDetector.IsRtl(script) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        _queryBox.FontFamily = script == null ? _skin.HeadFont : _skin.FontFor(script.Value);
         _queryBox.FontSize = HeadwordSize(text);
         _queryBox.FontWeight = _skin.HeadWeight;
         _queryBox.Foreground = _skin.SrcInk;
@@ -943,7 +983,9 @@ internal sealed class PopupWindow : Window
         FlowDirection Flow,
         string? Note = null,
         IReadOnlyList<string>? Alts = null,
-        UIElement? Extra = null);
+        UIElement? Extra = null,
+        Lang? Lang = null,
+        Action<FrameworkElement>? PickLanguage = null);
 
     /// <summary>Language tag and name blocks of a frame, so the converter can update them in place.</summary>
     private sealed record FrameParts(TextBlock SourceCode, TextBlock SourceName, TextBlock TargetCode, TextBlock TargetName);
@@ -962,7 +1004,88 @@ internal sealed class PopupWindow : Window
         }
 
         StyleQueryBox();
-        return new SideSpec(Code(lang), lang.DisplayName(), _queryHost, Flow(lang), note, alts);
+        return new SideSpec(lang.Tag, lang.DisplayName(), _queryHost, Flow(lang), note, alts,
+            Lang: lang, PickLanguage: anchor => ShowLanguageMenu(anchor, source: true));
+    }
+
+    private SideSpec TargetSpec(Lang lang, UIElement headword, string? note = null, IReadOnlyList<string>? alts = null) =>
+        new(lang.Tag, lang.DisplayName(), headword, Flow(lang), note, alts,
+            Lang: lang, PickLanguage: anchor => ShowLanguageMenu(anchor, source: false));
+
+    /// <summary>
+    /// Lets the user correct the detected language or translate into another one: My and Other language first,
+    /// then every language. The lookup runs again with the choice (one request).
+    /// </summary>
+    private void ShowLanguageMenu(FrameworkElement anchor, bool source)
+    {
+        var settings = _settings();
+        var menu = new ContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            FlowDirection = L.Flow,
+        };
+        if (FluentResources() is { } fluent)
+        {
+            menu.Resources.MergedDictionaries.Add(fluent);
+        }
+
+        void Pick(Lang? lang)
+        {
+            var text = _currentText.Length > 0 ? _currentText : TextUtil.Clean(_queryBox.Text);
+            if (text.Length == 0)
+            {
+                (_from, _to) = source ? (lang, _to) : (_from, lang);
+                RenderPrompt(null);
+                return;
+            }
+
+            if (_currentText.Length > 0)
+            {
+                _history.Push((_currentText, _mode, _from, _to));
+            }
+
+            StartLookup(text, _mode == LookupMode.Convert ? LookupMode.Translate : _mode, source ? lang : _from, source ? _to : lang);
+        }
+
+        MenuItem Item(Lang lang, string? suffix = null)
+        {
+            var item = new MenuItem { Header = lang.NativeName == lang.EnglishName || lang.IsAuto ? lang.DisplayName() : $"{lang.NativeName} – {lang.EnglishName}" };
+            if (suffix != null)
+            {
+                item.InputGestureText = suffix;
+            }
+
+            item.Click += (_, _) => Pick(lang);
+            return item;
+        }
+
+        menu.Items.Add(new MenuItem { Header = source ? L.T("Translate from") : L.T("Translate to"), IsEnabled = false });
+        if (source)
+        {
+            var auto = new MenuItem { Header = L.T("Detect automatically") };
+            auto.Click += (_, _) => Pick(null);
+            menu.Items.Add(auto);
+        }
+
+        menu.Items.Add(Item(settings.My, L.T("My language")));
+        menu.Items.Add(Item(settings.Other, L.T("Other language")));
+
+        var all = new MenuItem { Header = L.T("All languages") };
+        foreach (var lang in Lang.All.OrderBy(l => l.EnglishName, StringComparer.Ordinal))
+        {
+            all.Items.Add(Item(lang));
+        }
+
+        menu.Items.Add(new Separator());
+        foreach (var lang in Lang.FullySupported.Where(l => l != settings.My && l != settings.Other).OrderBy(l => l.EnglishName, StringComparer.Ordinal))
+        {
+            menu.Items.Add(Item(lang));
+        }
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(all);
+        menu.IsOpen = true;
     }
 
     /// <summary>
@@ -1133,6 +1256,19 @@ internal sealed class PopupWindow : Window
         var langRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, classic ? 2 : 6) };
         langRow.Children.Add(tag);
         langRow.Children.Add(nameBlock);
+        if (spec.PickLanguage is { } pick)
+        {
+            // Click the language tag or name to choose another language.
+            langRow.Background = Brushes.Transparent;
+            langRow.Cursor = Cursors.Hand;
+            langRow.ToolTip = isSource ? L.T("Change the source language") : L.T("Translate into another language");
+            langRow.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                pick(langRow);
+            };
+            nameBlock.Text += " ▾";
+        }
 
         var panel = new StackPanel { FlowDirection = spec.Flow };
         panel.Children.Add(langRow);
@@ -1159,7 +1295,9 @@ internal sealed class PopupWindow : Window
                 Foreground = Ink,
                 Margin = new Thickness(0, 7, 0, 0),
             };
-            alts.Inlines.Add(new Run(spec.Flow == FlowDirection.RightToLeft ? "גם: " : "also: ") { Foreground = Muted });
+            // "also:" in the language of the words next to it ("גם:" for Hebrew), like the rest of that half.
+            var also = spec.Lang is { IsAuto: false } sideLang ? L.In(sideLang, "also:") : L.T("also:");
+            alts.Inlines.Add(new Run(also + " ") { Foreground = Muted });
             for (var i = 0; i < spec.Alts.Count; i++)
             {
                 if (i > 0)
@@ -1173,7 +1311,7 @@ internal sealed class PopupWindow : Window
                     Foreground = ink,
                     TextDecorations = null,
                     Cursor = Cursors.Hand,
-                    ToolTip = "Click to translate",
+                    ToolTip = L.T("Click to translate"),
                 };
                 link.Click += (_, _) => Navigate(word, LookupMode.Translate);
                 alts.Inlines.Add(link);
@@ -1266,8 +1404,11 @@ internal sealed class PopupWindow : Window
         return button;
     }
 
-    private FrameworkElement ArrowBadge(Lang source, bool stacked) =>
-        Badge(_skin.Style == PopupStyle.Ticket ? $"{Code(source)} → {Code(source.Other())}" : stacked ? "↓" : "→", null, null);
+    private FrameworkElement ArrowBadge(Lang source, Lang target, bool stacked) =>
+        Badge(_skin.Style == PopupStyle.Ticket
+                ? L.IsRtl ? $"{target.Tag} ← {source.Tag}" : $"{source.Tag} → {target.Tag}"
+                : stacked ? "↓" : L.IsRtl ? "←" : "→",
+            null, null);
 
     private static TextBlock Glyph(string text, Brush brush, double size) => new()
     {
@@ -1347,7 +1488,7 @@ internal sealed class PopupWindow : Window
         grid.Children.Add(element);
     }
 
-    private FontFamily FontFor(Lang lang) => lang == Lang.Hebrew ? _skin.HebrewFont : _skin.HeadFont;
+    private FontFamily FontFor(Lang lang) => _skin.FontFor(lang);
 
     /// <summary>Big for single words, smaller as the text gets longer.</summary>
     private double HeadwordSize(string? text)
@@ -1366,8 +1507,6 @@ internal sealed class PopupWindow : Window
         Math.Max(source.Length, target.Length) > 26
         || TextUtil.WordCount(source) > 3
         || TextUtil.WordCount(target) > 3;
-
-    private static string Code(Lang lang) => lang == Lang.Hebrew ? "HE" : "EN";
 
     private string LabelText(string text) => _skin.UpperLabels ? text.ToUpper(CultureInfo.CurrentCulture) : text;
 
@@ -1496,7 +1635,7 @@ internal sealed class PopupWindow : Window
             MinWidth = 200,
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(2, 0, 0, 6),
-            ToolTip = "Conversion type",
+            ToolTip = L.T("Conversion type"),
         };
         foreach (var category in UnitCatalog.Categories)
         {
@@ -1519,8 +1658,8 @@ internal sealed class PopupWindow : Window
         {
             host.Children.Add(Para(
                 _engine.Currency.IsRefreshing
-                    ? "Downloading exchange rates…"
-                    : "Exchange rates have not been downloaded yet. Check the internet connection and click “Update rates” below.",
+                    ? L.T("Downloading exchange rates…")
+                    : L.T("Exchange rates have not been downloaded yet. Check the internet connection and click “Update rates” below."),
                 Muted));
             SetFooter(null);
             UpdateChrome();
@@ -1547,7 +1686,7 @@ internal sealed class PopupWindow : Window
             FlowDirection = FlowDirection.LeftToRight,
             FocusVisualStyle = null,
             MinWidth = 40,
-            ToolTip = "Amount to convert. You can also type e.g. “5 km” or “$20” and press Enter.",
+            ToolTip = L.T("Amount to convert. You can also type e.g. “5 km” or “$20” and press Enter."),
         };
         amount.TextChanged += (_, _) =>
         {
@@ -1563,7 +1702,7 @@ internal sealed class PopupWindow : Window
             }
         };
 
-        var fromBox = UnitCombo(units, state.FromId, "Convert from");
+        var fromBox = UnitCombo(units, state.FromId, L.T("Convert from"));
         fromBox.SelectionChanged += (_, _) =>
         {
             if (fromBox.SelectedItem is UnitDef unit && unit.Id != state.FromId)
@@ -1589,7 +1728,7 @@ internal sealed class PopupWindow : Window
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 4, 0, 0),
         };
-        var toBox = UnitCombo(units, state.ToId, "Convert to");
+        var toBox = UnitCombo(units, state.ToId, L.T("Convert to"));
         toBox.SelectionChanged += (_, _) =>
         {
             if (toBox.SelectedItem is UnitDef unit && unit.Id != state.ToId)
@@ -1603,25 +1742,25 @@ internal sealed class PopupWindow : Window
         resultStack.Children.Add(result);
         resultStack.Children.Add(rate);
 
-        var swapText = _skin.Style switch { PopupStyle.Ticket => "SWAP ⇄", PopupStyle.Classic => "⇅", _ => "⇄" };
+        var swapText = _skin.Style switch { PopupStyle.Ticket => L.T("SWAP") + " ⇄", PopupStyle.Classic => "⇅", _ => "⇄" };
         var swap = Badge(swapText, () =>
         {
             (state.FromId, state.ToId) = (state.ToId, state.FromId);
             _converterChanged(state.Category, state.FromId, state.ToId);
             RenderConverter();
-        }, "Swap units");
+        }, L.T("Swap units"));
 
         host.Children.Add(Frame(
-            new SideSpec(UnitCode(from), from.Name, amount, FlowDirection.LeftToRight, Extra: fromBox),
-            new SideSpec(UnitCode(to), to.Name, resultStack, FlowDirection.LeftToRight, Extra: toBox),
+            new SideSpec(UnitCode(from), from.DisplayName, amount, FlowDirection.LeftToRight, Extra: fromBox),
+            new SideSpec(UnitCode(to), to.DisplayName, resultStack, FlowDirection.LeftToRight, Extra: toBox),
             stacked: false,
             swap,
             out var parts));
 
         var others = new WrapPanel { FlowDirection = FlowDirection.LeftToRight };
         host.Children.Add(SectionTitle(state.Category == UnitCategory.Currency
-            ? "Other currencies"
-            : $"All {state.Category.DisplayName().ToLowerInvariant()} units"));
+            ? L.T("Other currencies")
+            : L.F("All units · {0}", state.Category.DisplayName())));
         host.Children.Add(others);
 
         _convAmount = amount;
@@ -1678,9 +1817,9 @@ internal sealed class PopupWindow : Window
         if (_convParts != null)
         {
             _convParts.SourceCode.Text = UnitCode(from);
-            _convParts.SourceName.Text = LabelText(from.Name);
+            _convParts.SourceName.Text = LabelText(from.DisplayName);
             _convParts.TargetCode.Text = UnitCode(to);
-            _convParts.TargetName.Text = LabelText(to.Name);
+            _convParts.TargetName.Text = LabelText(to.DisplayName);
         }
 
         var category = state.Category;
@@ -1691,7 +1830,7 @@ internal sealed class PopupWindow : Window
         if (!QuantityParser.TryParseNumber(state.Amount, out var amount))
         {
             _convResult.Inlines.Add(new Run("—"));
-            _convRate.Text = "Type a number to convert.";
+            _convRate.Text = L.T("Type a number to convert.");
             return;
         }
 
@@ -1755,7 +1894,7 @@ internal sealed class PopupWindow : Window
     {
         if (_conv?.Category != UnitCategory.Currency)
         {
-            _footer.Inlines.Add(new Run("Units and conversion factors as in Windows Calculator · Esc closes"));
+            _footer.Inlines.Add(new Run(L.T("Units and conversion factors as in Windows Calculator · Esc closes")));
             return;
         }
 
@@ -1763,25 +1902,25 @@ internal sealed class PopupWindow : Window
         var snapshot = currency.Current;
         if (currency.IsRefreshing)
         {
-            _footer.Inlines.Add(new Run("Updating rates…"));
+            _footer.Inlines.Add(new Run(L.T("Updating rates…")));
         }
         else
         {
             if (snapshot != null)
             {
                 var updated = snapshot.UpdatedUtc == default ? snapshot.FetchedUtc : snapshot.UpdatedUtc;
-                _footer.Inlines.Add(new Run($"Updated {updated.ToLocalTime().ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture)}"));
+                _footer.Inlines.Add(new Run(L.F("Updated {0}", updated.ToLocalTime().ToString("d MMM yyyy HH:mm", L.Culture))));
             }
             else
             {
-                _footer.Inlines.Add(new Run("Rates not downloaded"));
+                _footer.Inlines.Add(new Run(L.T("Rates not downloaded")));
             }
 
             _footer.Inlines.Add(new Run("  ·  "));
-            _footer.Inlines.Add(ActionLink("Update rates", RefreshRates));
+            _footer.Inlines.Add(ActionLink(L.T("Update rates"), RefreshRates));
             if (currency.LastError != null)
             {
-                _footer.Inlines.Add(new Run($"  ·  Last update failed: {currency.LastError}") { Foreground = ErrorBrush });
+                _footer.Inlines.Add(new Run("  ·  " + L.F("Last update failed: {0}", currency.LastError)) { Foreground = ErrorBrush });
             }
         }
 
@@ -1789,8 +1928,8 @@ internal sealed class PopupWindow : Window
         {
             _footer.Inlines.Add(new Run("  ·  "));
             Inline source = snapshot.Source == "ExchangeRate-API"
-                ? Link("Rates by Exchange Rate API", "https://www.exchangerate-api.com")
-                : new Run($"Source: {snapshot.Source}");
+                ? Link(L.T("Rates by Exchange Rate API"), "https://www.exchangerate-api.com")
+                : new Run(L.F("Source: {0}", snapshot.Source));
             _footer.Inlines.Add(source);
         }
     }
@@ -1807,7 +1946,7 @@ internal sealed class PopupWindow : Window
 
     private Button ConvChip(string text, string tooltip, Action click)
     {
-        var button = ChipButton(text, FlowDirection.LeftToRight, ChipRole.Neutral, $"{tooltip} – click to convert to this");
+        var button = ChipButton(text, FlowDirection.LeftToRight, ChipRole.Neutral, L.F("{0} – click to convert to this", tooltip));
         button.Click += (_, _) => click();
         return button;
     }
@@ -1933,6 +2072,52 @@ internal sealed class PopupWindow : Window
         return lines;
     }
 
+    /// <summary>Renders one translation in the current UI language (Bridge and Ticket, light), plus the prompt and converter.</summary>
+    internal IReadOnlyList<string> RenderLanguageSnapshots(string name, LookupResult translate, string? snapshotFolder)
+    {
+        var lines = new List<string>();
+        void Layout(string prefix, string view)
+        {
+            // Long UI strings must not push the header buttons together or out of the card.
+            var needed = _headerPanel.Children.OfType<FrameworkElement>().Sum(c => c.DesiredSize.Width);
+            var problems = LayoutCheck.OutOfBounds((FrameworkElement)Content);
+            if (needed > _headerPanel.ActualWidth + 1)
+            {
+                problems.Insert(0, $"header needs {needed:0} of {_headerPanel.ActualWidth:0} px");
+            }
+
+            if (problems.Count > 0)
+            {
+                lines.Add($"LAYOUT {prefix}/{view}: {string.Join("; ", problems.Take(3))}");
+            }
+        }
+
+        foreach (var style in new[] { PopupStyle.Bridge, PopupStyle.Ticket })
+        {
+            ApplyTheme(style, dark: false);
+            var prefix = $"{name}-{style}";
+            _mode = LookupMode.Translate;
+            _queryBox.Text = "";
+            RenderPrompt(null);
+            lines.Add(Snapshot(prefix, "prompt", snapshotFolder));
+            Layout(prefix, "prompt");
+
+            _current = translate;
+            Render(translate);
+            lines.Add(Snapshot(prefix, "translate", snapshotFolder));
+            Layout(prefix, "translate");
+
+            _mode = LookupMode.Convert;
+            _current = null;
+            _conv = null;
+            OpenConverter("5 km");
+            lines.Add(Snapshot(prefix, "convert", snapshotFolder));
+            Layout(prefix, "convert");
+        }
+
+        return lines;
+    }
+
     private string Snapshot(string name, string view, string? folder)
     {
         // Off-screen there is no layout pass, so force a full measure like the shown window would get.
@@ -2026,7 +2211,7 @@ internal sealed class PopupWindow : Window
 
     private TextBlock PosLabel(string pos) => new()
     {
-        Text = pos,
+        Text = L.PartOfSpeech(pos),
         FontStyle = FontStyles.Italic,
         Foreground = Muted,
         FontSize = Base - 1.5,
@@ -2078,7 +2263,7 @@ internal sealed class PopupWindow : Window
             : lang == _sourceLang ? ChipRole.Source
             : ChipRole.Target;
         var button = ChipButton(word, Flow(lang), role,
-            tooltip ?? (target == LookupMode.Translate ? "Click to translate" : "Click for synonyms"));
+            tooltip ?? (target == LookupMode.Translate ? L.T("Click to translate") : L.T("Click for synonyms")));
         button.Click += (_, _) => Navigate(word, target);
         return button;
     }
@@ -2109,7 +2294,7 @@ internal sealed class PopupWindow : Window
     }
 
     private static string? BackTooltip(DictionaryTerm term) =>
-        term.BackTranslations.Count == 0 ? null : "Means: " + string.Join(", ", term.BackTranslations);
+        term.BackTranslations.Count == 0 ? null : L.T("Means:") + " " + string.Join(", ", term.BackTranslations);
 
     private Hyperlink Link(string text, string url)
     {

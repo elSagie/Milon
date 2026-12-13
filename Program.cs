@@ -55,9 +55,10 @@ internal static class Program
         using var mutex = new Mutex(true, @"Local\Milon.SingleInstance", out var createdNew);
         if (!createdNew)
         {
+            L.Use(new SettingsStore().Load().UiCode);
             MessageBox.Show(
-                "Milon is already running. Look for its icon in the system tray.",
-                "Milon", MessageBoxButton.OK, MessageBoxImage.Information);
+                L.T("Milon is already running. Look for its icon in the system tray."),
+                "Milon", MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK, L.BoxOptions);
             return 0;
         }
 
@@ -152,8 +153,8 @@ internal sealed class App : Application
         catch (Exception ex)
         {
             AppPaths.Log("Startup failed.", ex);
-            MessageBox.Show($"Milon could not start:{Environment.NewLine}{ex.Message}",
-                "Milon", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(L.T("Milon could not start:") + Environment.NewLine + ex.Message,
+                "Milon", MessageBoxButton.OK, MessageBoxImage.Error, MessageBoxResult.OK, L.BoxOptions);
             Shutdown(1);
         }
     }
