@@ -38,6 +38,8 @@ if (-not (Test-Path -LiteralPath $icon)) {
 Write-Host "`n== Checking the UI string tables =="
 $stringsScript = Join-Path $PSScriptRoot 'i18n\Update-Strings.ps1'
 if ($PSVersionTable.PSVersion.Major -ge 7) {
+    # Run in-process: the script only calls exit on failure, so start from a clean exit code.
+    $global:LASTEXITCODE = 0
     & $stringsScript -Check
 }
 elseif (Get-Command pwsh -ErrorAction SilentlyContinue) {
