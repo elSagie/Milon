@@ -138,37 +138,43 @@ internal static class SelfTest
                 var window = new SettingsWindow(settings, @"C:\Users\you\AppData\Roaming\Milon\settings.json", null);
                 try
                 {
-                    var root = (System.Windows.Controls.ScrollViewer)window.Content;
-                    root.MaxHeight = double.PositiveInfinity;
-                    root.Measure(new System.Windows.Size(window.Width, double.PositiveInfinity));
-                    root.Arrange(new System.Windows.Rect(0, 0, window.Width, root.DesiredSize.Height));
-                    root.UpdateLayout();
-                    var problems = LayoutCheck.OutOfBounds(root);
-                    if (problems.Count > 0)
+                    var root = (System.Windows.FrameworkElement)window.Content;
+                    // Like the real window; a VisualBrush would otherwise lay out the unparented root at infinite width.
+                    root.Width = window.Width;
+                    window.RemoveHeightLimit();
+                    for (var page = 0; page < window.PageCount; page++)
                     {
-                        lines.Add($"LAYOUT ui-{ui}/settings: {string.Join("; ", problems.Take(3))}");
-                    }
-
-                    if (snapshotFolder != null)
-                    {
-                        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
-                            (int)Math.Ceiling(root.ActualWidth), (int)Math.Ceiling(root.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-                        var visual = new System.Windows.Media.DrawingVisual();
-                        using (var dc = visual.RenderOpen())
+                        window.SelectPage(page);
+                        root.Measure(new System.Windows.Size(window.Width, double.PositiveInfinity));
+                        root.Arrange(new System.Windows.Rect(0, 0, window.Width, root.DesiredSize.Height));
+                        root.UpdateLayout();
+                        var problems = LayoutCheck.OutOfBounds(root);
+                        if (problems.Count > 0)
                         {
-                            dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new System.Windows.Rect(0, 0, root.ActualWidth, root.ActualHeight));
-                            dc.DrawRectangle(new System.Windows.Media.VisualBrush(root), null, new System.Windows.Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                            lines.Add($"LAYOUT ui-{ui}/settings-{page + 1}: {string.Join("; ", problems.Take(3))}");
                         }
 
-                        bitmap.Render(visual);
-                        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
-                        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                        Directory.CreateDirectory(snapshotFolder);
-                        using var stream = File.Create(Path.Combine(snapshotFolder, $"ui-{ui}-settings.png"));
-                        encoder.Save(stream);
-                    }
+                        if (snapshotFolder != null)
+                        {
+                            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                                (int)Math.Ceiling(root.ActualWidth), (int)Math.Ceiling(root.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                            var visual = new System.Windows.Media.DrawingVisual();
+                            using (var dc = visual.RenderOpen())
+                            {
+                                dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new System.Windows.Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                                dc.DrawRectangle(new System.Windows.Media.VisualBrush(root), null, new System.Windows.Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                            }
 
-                    lines.Add($"ui-{ui}/settings: {root.ActualWidth:0}x{root.ActualHeight:0}");
+                            bitmap.Render(visual);
+                            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                            Directory.CreateDirectory(snapshotFolder);
+                            using var stream = File.Create(Path.Combine(snapshotFolder, $"ui-{ui}-settings-{page + 1}.png"));
+                            encoder.Save(stream);
+                        }
+
+                        lines.Add($"ui-{ui}/settings-{page + 1}: {root.ActualWidth:0}x{root.ActualHeight:0}");
+                    }
                 }
                 finally
                 {
@@ -865,6 +871,8 @@ internal static class SelfTest
                 && ConverterEngine.Format(3.14159, UnitCategory.Currency) == "3.14"
                 && ConverterEngine.Format(0.000000001, UnitCategory.Length) == "1E-9",
                 $"{ConverterEngine.Format(1234567.891, UnitCategory.Length)} | {ConverterEngine.Format(3.14159, UnitCategory.Currency)} | {ConverterEngine.Format(0.000000001, UnitCategory.Length)}");
+            var rates = new[] { 3.324437, 1 / 3.324437, 1609.344, 0.000001 }.Select(ConverterEngine.FormatRate).ToArray();
+            Check("rate format (4 decimals)", rates.SequenceEqual(new[] { "3.3244", "0.3008", "1,609.344", "0.000001" }), string.Join(" | ", rates));
         });
 
         Try("currency", () =>
@@ -919,6 +927,15 @@ internal static class SelfTest
         Try("popup rendering", () =>
         {
             var rendered = RenderPopups(snapshotFolder);
+            foreach (var line in rendered.Where(l => l.StartsWith("ALIGN ", StringComparison.Ordinal)))
+            {
+                // "ALIGN Bridge-light/convert: unit pickers at 120 and 120 px"
+                var words = line.Split(' ');
+                var aligned = double.TryParse(words[^4], out var a) && double.TryParse(words[^2], out var b) && Math.Abs(a - b) <= 1;
+                Check(line["ALIGN ".Length..], aligned);
+            }
+
+            rendered = rendered.Where(l => !l.StartsWith("ALIGN ", StringComparison.Ordinal)).ToList();
             foreach (var line in rendered)
             {
                 // "Bridge-light/translate: 520x413"
@@ -999,10 +1016,10 @@ internal static class SelfTest
             var bad = sizes.Where(line =>
             {
                 var size = line[(line.LastIndexOf(' ') + 1)..].Split('x');
-                return !(double.TryParse(size[0], out var w) && double.TryParse(size[1], out var h) && w >= 519 && w <= 561 && h > 120 && h < 2000);
+                return !(double.TryParse(size[0], out var w) && double.TryParse(size[1], out var h) && w >= 519 && w <= 581 && h > 120 && h < 2000);
             }).ToList();
-            Check($"rendered {L.Available.Count} UI languages (popup x 2 styles x 3 views + settings), nothing cut off",
-                bad.Count == 0 && sizes.Count == L.Available.Count * 7 && rendered.Count == sizes.Count,
+            Check($"rendered {L.Available.Count} UI languages (popup x 2 styles x 3 views + 3 settings tabs), nothing cut off",
+                bad.Count == 0 && sizes.Count == L.Available.Count * 9 && rendered.Count == sizes.Count,
                 $"{sizes.Count} renders" + (bad.Count == 0 ? "" : $", wrong size: {string.Join(" | ", bad.Take(3))}"));
         });
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1
+
+* **Converter rates in both directions:** each half of the frame shows its own rate, `1 USD = 3.3244 ILS` under the
+  result and `1 ILS = 0.3008 USD` under the amount, so the two unit pickers line up. Rates are rounded to 4 decimals
+  (very small rates keep 4 significant digits).
+* **Tabbed Settings:** the Settings window has three tabs instead of one long page: **Languages & shortcuts**
+  (languages, keyboard and mouse shortcuts), **Behavior & converter** and **Translation sources**. The window keeps
+  its size when you switch tabs, and if a value can't be saved, the tab with the problem opens.
+
 ## 2.0
 
 Milon now translates between **any languages**, not only Hebrew ⇄ English, and its UI speaks 21 languages.

@@ -73,6 +73,29 @@ public sealed class ConverterEngine
         return Math.Round(value, decimals).ToString("#,0.###############", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Rate lines ("1 USD = 3.3244 ILS"): up to 4 decimals; rates below 0.001 keep 4 significant digits.</summary>
+    public static string FormatRate(double value)
+    {
+        if (!double.IsFinite(value))
+        {
+            return "—";
+        }
+
+        if (value == 0)
+        {
+            return "0";
+        }
+
+        var abs = Math.Abs(value);
+        if (abs >= 1e15 || abs < 1e-7)
+        {
+            return value.ToString("0.###E+0", CultureInfo.InvariantCulture);
+        }
+
+        var decimals = abs >= 0.001 ? 4 : Math.Clamp(3 - (int)Math.Floor(Math.Log10(abs)), 4, 15);
+        return Math.Round(value, decimals).ToString("#,0.###############", CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Plain number for the editable amount box (no thousands separators).</summary>
     public static string FormatInput(double value) =>
         double.IsFinite(value) ? value.ToString("0.###############", CultureInfo.InvariantCulture) : "1";

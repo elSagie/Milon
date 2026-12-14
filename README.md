@@ -6,7 +6,7 @@
 **any two languages** on click (Hebrew ⇄ English out of the box), shows a **thesaurus** and **converts** prices and
 measurements like Windows Calculator. Its UI is available in 21 languages.
 
-Current version: **2.0** (see [CHANGELOG](CHANGELOG.md)).
+Current version: **2.1** (see [CHANGELOG](CHANGELOG.md)).
 
 <img src="design/snapshots/Bridge-light-translate.png" alt="Milon popup: 'happy' translated to Hebrew, Bridge style" width="440">
 
@@ -31,6 +31,7 @@ Download the latest **Milon-x.y-x64.msi** from the [Releases](../../releases) pa
 | Converter | Tray icon → **Converter…**, or the **Convert** tab in the popup |
 
 All four shortcuts can be changed (or disabled) in **Settings** (tray icon → Settings…, or the gear in the popup).
+Settings has three tabs: **Languages & shortcuts**, **Behavior & converter** and **Translation sources**.
 
 * The direction is automatic: text in **My language** is translated into the **Other language**, and text in the Other
   language (or any third language) into My language. See [Languages](#languages).
@@ -82,9 +83,11 @@ Currency, Volume, Length, Weight and Mass, Temperature, Energy, Area, Speed, Tim
   * **A bare number** uses the last category and units you picked, like Calculator does.
 * **Panel:** pick the category and the from/to units, type an amount, swap units, and see the value in all other units
   (or popular currencies). Click a value to make it the target unit. Ctrl+C or the copy button copies the result.
+* **Rates both ways:** the result shows `1 USD = 3.3244 ILS` and the amount shows the opposite, `1 ILS = 0.3008 USD`
+  (rounded to 4 decimals).
 * **Exchange rates:** like Calculator, they update automatically once a day. Click **Update rates** to refresh now.
   The last rates are cached in `%APPDATA%\Milon\rates.json`, so currency conversion also works offline.
-* **Settings → Converter:** sets the home currency (default: the currency of your Windows region) and can turn off
+* **Settings → Behavior & converter:** sets the home currency (default: the currency of your Windows region) and can turn off
   automatic number detection.
 
 ## Popup styles
@@ -189,8 +192,8 @@ dotnet build -c Release
 * **CI:** GitHub Actions builds the MSI on every push to `main` (see `.github/workflows/ci.yml`).
 * **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md` and both READMEs, build, then run
   `gh release create vX.Y dist\Milon-X.Y-x64.msi`. Newer MSIs upgrade older installs in place.
-* **Self-test:** also renders every popup style off-screen, and the popup and Settings window in all 21 UI languages
-  (checking that nothing is cut off). `--snapshots <folder>` saves them as PNGs.
+* **Self-test:** also renders every popup style off-screen, and the popup and every Settings tab in all 21 UI languages
+  (checking that nothing is cut off and that the converter's unit pickers line up). `--snapshots <folder>` saves them as PNGs.
 * **UI strings:** user-visible text is written in English inside `L.T("…")` / `L.F("…", args)` (see `Localization.cs`).
   After adding or changing strings, run `./i18n/Update-Strings.ps1 -Translate`: it updates the English catalog
   (`i18n\en.json`) and machine-translates the new strings into the other 20 languages (marked `"reviewed": false`).

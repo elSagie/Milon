@@ -79,6 +79,8 @@ internal sealed class PopupWindow : Window
     private ConverterState? _conv;
     private TextBlock? _convResult;
     private TextBlock? _convRate;
+    private TextBlock? _convReverseRate;
+    private ComboBox? _convFrom;
     private ComboBox? _convTo;
     private WrapPanel? _convOthers;
     private FrameParts? _convParts;
@@ -1616,6 +1618,8 @@ internal sealed class PopupWindow : Window
         _convAmount = null;
         _convResult = null;
         _convRate = null;
+        _convReverseRate = null;
+        _convFrom = null;
         _convTo = null;
         _convOthers = null;
         _convParts = null;
@@ -1721,13 +1725,18 @@ internal sealed class PopupWindow : Window
             TextWrapping = TextWrapping.Wrap,
             FlowDirection = FlowDirection.LeftToRight,
         };
-        var rate = new TextBlock
+        // One rate line on each side ("1 USD = 3.3244 ILS" | "1 ILS = 0.3008 USD"), kept to a single line
+        // so the two unit pickers below them stay aligned.
+        TextBlock RateLine() => new()
         {
             Foreground = Muted,
             FontSize = Base - 1.5,
-            TextWrapping = TextWrapping.Wrap,
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 4, 0, 0),
         };
+        var rate = RateLine();
+        var reverseRate = RateLine();
         var toBox = UnitCombo(units, state.ToId, L.T("Convert to"));
         toBox.SelectionChanged += (_, _) =>
         {
@@ -1741,6 +1750,9 @@ internal sealed class PopupWindow : Window
         var resultStack = new StackPanel();
         resultStack.Children.Add(result);
         resultStack.Children.Add(rate);
+        var amountStack = new StackPanel();
+        amountStack.Children.Add(amount);
+        amountStack.Children.Add(reverseRate);
 
         var swapText = _skin.Style switch { PopupStyle.Ticket => L.T("SWAP") + " ⇄", PopupStyle.Classic => "⇅", _ => "⇄" };
         var swap = Badge(swapText, () =>
@@ -1751,7 +1763,7 @@ internal sealed class PopupWindow : Window
         }, L.T("Swap units"));
 
         host.Children.Add(Frame(
-            new SideSpec(UnitCode(from), from.DisplayName, amount, FlowDirection.LeftToRight, Extra: fromBox),
+            new SideSpec(UnitCode(from), from.DisplayName, amountStack, FlowDirection.LeftToRight, Extra: fromBox),
             new SideSpec(UnitCode(to), to.DisplayName, resultStack, FlowDirection.LeftToRight, Extra: toBox),
             stacked: false,
             swap,
@@ -1766,6 +1778,8 @@ internal sealed class PopupWindow : Window
         _convAmount = amount;
         _convResult = result;
         _convRate = rate;
+        _convReverseRate = reverseRate;
+        _convFrom = fromBox;
         _convTo = toBox;
         _convOthers = others;
         _convParts = parts;
@@ -1823,14 +1837,27 @@ internal sealed class PopupWindow : Window
         }
 
         var category = state.Category;
-        var unitRate = ConverterEngine.Convert(1, from, to);
-        var rateLine = $"1 {from.ShortLabel} = {ConverterEngine.Format(unitRate, category == UnitCategory.Currency ? UnitCategory.Length : category)} {to.ShortLabel}";
+        var rateLine = $"1 {from.ShortLabel} = {ConverterEngine.FormatRate(ConverterEngine.Convert(1, from, to))} {to.ShortLabel}";
+        var reverseLine = $"1 {to.ShortLabel} = {ConverterEngine.FormatRate(ConverterEngine.Convert(1, to, from))} {from.ShortLabel}";
+        _convRate.Text = rateLine;
+        _convRate.ToolTip = rateLine;
+        if (_convReverseRate != null)
+        {
+            _convReverseRate.Text = reverseLine;
+            _convReverseRate.ToolTip = reverseLine;
+        }
 
         _convResult.Inlines.Clear();
         if (!QuantityParser.TryParseNumber(state.Amount, out var amount))
         {
             _convResult.Inlines.Add(new Run("—"));
-            _convRate.Text = L.T("Type a number to convert.");
+            if (_convReverseRate != null)
+            {
+                // The hint goes under the amount box, where the number is typed.
+                _convReverseRate.Text = L.T("Type a number to convert.");
+                _convReverseRate.ToolTip = _convReverseRate.Text;
+            }
+
             return;
         }
 
@@ -1838,7 +1865,6 @@ internal sealed class PopupWindow : Window
         _convCopyText = formatted;
         _convResult.Inlines.Add(new Run(formatted));
         _convResult.Inlines.Add(new Run(" " + to.ShortLabel) { FontSize = Base + 2, Foreground = Muted });
-        _convRate.Text = rateLine;
 
         IEnumerable<UnitDef> others = category == UnitCategory.Currency
             ? CurrencyCatalog.Popular.Select(code => _engine.Find(category, code)).OfType<UnitDef>()
@@ -2066,6 +2092,14 @@ internal sealed class PopupWindow : Window
                 _conv = null;
                 OpenConverter("$1,200");
                 lines.Add(Snapshot(name, "convert", snapshotFolder));
+                if (style != PopupStyle.Classic && _convFrom != null && _convTo != null)
+                {
+                    // Side by side, the two unit pickers must line up (each half has one rate line).
+                    var root = (FrameworkElement)Content;
+                    var fromY = _convFrom.TransformToAncestor(root).Transform(default).Y;
+                    var toY = _convTo.TransformToAncestor(root).Transform(default).Y;
+                    lines.Add($"ALIGN {name}/convert: unit pickers at {fromY:0.#} and {toY:0.#} px");
+                }
             }
         }
 

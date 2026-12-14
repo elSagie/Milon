@@ -51,7 +51,7 @@ internal sealed class SettingsWindow : Window
             Icon = icon;
         }
 
-        Width = 560;
+        Width = 580;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -122,13 +122,20 @@ internal sealed class SettingsWindow : Window
         _testAzure.Click += async (_, _) => await TestAzureAsync();
         _myMemoryEmail = new TextBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, Text = current.MyMemoryEmail, FlowDirection = FlowDirection.LeftToRight };
 
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var row = 0;
+        var pages = new List<(string Header, Grid Page)>();
+        Grid grid = null!;
+
+        void NewPage(string header)
+        {
+            grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            pages.Add((header, grid));
+        }
 
         void AddRow(string label, FrameworkElement control)
         {
+            var row = grid.RowDefinitions.Count;
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var text = new TextBlock
             {
@@ -145,37 +152,49 @@ internal sealed class SettingsWindow : Window
             Grid.SetRow(control, row);
             Grid.SetColumn(control, 1);
             grid.Children.Add(control);
-            row++;
         }
 
         void AddFull(FrameworkElement element)
         {
+            var row = grid.RowDefinitions.Count;
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(element, row);
             Grid.SetColumnSpan(element, 2);
             grid.Children.Add(element);
-            row++;
         }
 
-        AddFull(Heading(L.T("Languages")));
+        void AddHeading(string text)
+        {
+            var heading = Heading(text);
+            if (grid.RowDefinitions.Count == 0)
+            {
+                heading.Margin = new Thickness(0, 2, 0, 4);
+            }
+
+            AddFull(heading);
+        }
+
+        NewPage(L.T("Languages & shortcuts"));
+        AddHeading(L.T("Languages"));
         AddRow(L.T("My language:"), _myLanguage);
         AddRow(L.T("Translate into:"), _otherLanguage);
         AddFull(Hint(L.T("Text in My language is translated into the other language. Text in any other language is translated into My language.")));
         AddRow(L.T("Milon's language:"), _uiLanguage);
         AddFull(Hint(L.T("The language of Milon's menus, popup and settings. UI translations other than English are machine-made and open to review.")));
 
-        AddFull(Heading(L.T("Keyboard shortcuts (select text, then press)")));
+        AddHeading(L.T("Keyboard shortcuts (select text, then press)"));
         AddRow(L.T("Translate:"), _translateKey);
         AddRow(L.T("Thesaurus:"), _thesaurusKey);
         AddFull(Hint(L.T("Click a box and press the new combination. Backspace clears it (disables the shortcut).")));
 
-        AddFull(Heading(L.T("Mouse shortcuts (point at a word, then click)")));
+        AddHeading(L.T("Mouse shortcuts (point at a word, then click)"));
         AddFull(_mouseEnabled);
         AddRow(L.T("Translate:"), _translateMouse);
         AddRow(L.T("Thesaurus:"), _thesaurusMouse);
         AddFull(Hint(L.T("Format: [Ctrl+][Alt+][Shift+][Win+]LeftClick | RightClick | MiddleClick | X1Click | X2Click. Plain left/right clicks need a modifier.")));
 
-        AddFull(Heading(L.T("Behavior")));
+        NewPage(L.T("Behavior & converter"));
+        AddHeading(L.T("Behavior"));
         AddFull(_doubleClick);
         AddFull(_restoreClipboard);
         AddFull(_closeOutside);
@@ -186,12 +205,12 @@ internal sealed class SettingsWindow : Window
         AddRow(L.T("Popup font size:"), _fontSize);
         AddRow(L.T("Synonyms per group:"), _maxSynonyms);
 
-        AddFull(Heading(L.T("Converter")));
+        AddHeading(L.T("Converter"));
         AddFull(_autoConvert);
         AddRow(L.T("Home currency:"), _homeCurrency);
         AddFull(Hint(L.T("Prices are converted to the home currency (and from it to US dollars). Rates update daily; use “Update rates” in the converter to refresh now.")));
 
-        AddFull(Heading(L.T("Translation sources")));
+        NewPage(L.T("Translation sources"));
         AddRow(L.T("Main source:"), _provider);
         AddRow(L.T("Azure key:"), _azureKey);
         var regionRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -202,7 +221,39 @@ internal sealed class SettingsWindow : Window
         AddRow(L.T("MyMemory e-mail:"), _myMemoryEmail);
         AddFull(Hint(L.T("When Google Translate limits requests, Milon switches automatically to Azure (if a key is set), then to Wiktionary and MyMemory. An e-mail address (optional) raises MyMemory's free limit from 5,000 to 50,000 characters a day.")));
 
-        AddFull(Hint(L.F("Settings file: {0}", settingsPath)));
+        // All pages share one cell; the hidden ones still take part in layout, so the window is as tall as
+        // the longest page and keeps its size when switching tabs. The host moves into the selected tab.
+        var pageHost = new Grid { Margin = new Thickness(4, 10, 4, 4) };
+        _pages = pages.Select(p => p.Page).ToArray();
+        foreach (var page in _pages)
+        {
+            pageHost.Children.Add(page);
+        }
+
+        // Scrolls on small screens.
+        _pageScroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height - 200),
+            Content = pageHost,
+        };
+
+        _tabs = new TabControl();
+        foreach (var (header, _) in pages)
+        {
+            _tabs.Items.Add(new TabItem { Header = header });
+        }
+
+        _tabs.SelectionChanged += (_, e) =>
+        {
+            // Combo boxes inside the pages raise the same routed event.
+            if (ReferenceEquals(e.OriginalSource, _tabs))
+            {
+                ShowPage(_tabs.SelectedIndex);
+            }
+        };
+        _tabs.SelectedIndex = 0;
+        ShowPage(0);
 
         var save = new Button { Content = L.T("Save"), IsDefault = true, MinWidth = 84, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
         save.Click += (_, _) => OnSave();
@@ -210,25 +261,62 @@ internal sealed class SettingsWindow : Window
         var defaults = new Button { Content = L.T("Restore defaults"), Padding = new Thickness(10, 3, 10, 3) };
         defaults.Click += (_, _) => LoadValues(AppSettings.CreateNew());
 
-        var buttons = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = false };
+        var buttons = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };
         DockPanel.SetDock(defaults, Dock.Left);
         DockPanel.SetDock(cancel, Dock.Right);
         DockPanel.SetDock(save, Dock.Right);
         buttons.Children.Add(defaults);
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
-        AddFull(buttons);
 
-        // Scrolls on small screens now that the window has more sections.
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            MaxHeight = SystemParameters.WorkArea.Height - 60,
-            Content = new Border { Padding = new Thickness(18, 12, 18, 16), Child = grid },
-        };
+        var footer = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+        footer.Children.Add(Hint(L.F("Settings file: {0}", settingsPath)));
+        footer.Children.Add(buttons);
+
+        var layout = new DockPanel();
+        DockPanel.SetDock(footer, Dock.Bottom);
+        layout.Children.Add(footer);
+        layout.Children.Add(_tabs);
+        Content = new Border { Padding = new Thickness(14, 12, 14, 14), Child = layout };
     }
 
     public AppSettings Result { get; private set; }
+
+    private readonly TabControl _tabs;
+    private readonly Grid[] _pages;
+    private readonly ScrollViewer _pageScroll;
+
+    internal int PageCount => _pages.Length;
+
+    /// <summary>Selects a tab (also used by the self-test to lay out every page).</summary>
+    internal void SelectPage(int index) => _tabs.SelectedIndex = index;
+
+    /// <summary>Self-test: no scrolling, so the whole page is measured.</summary>
+    internal void RemoveHeightLimit() => _pageScroll.MaxHeight = double.PositiveInfinity;
+
+    private void ShowPage(int index)
+    {
+        if (index < 0)
+        {
+            return;
+        }
+
+        foreach (TabItem item in _tabs.Items)
+        {
+            if (item.Content != null && !item.IsSelected)
+            {
+                item.Content = null;
+            }
+        }
+
+        for (var i = 0; i < _pages.Length; i++)
+        {
+            _pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Hidden;
+        }
+
+        _pageScroll.ScrollToTop();
+        ((TabItem)_tabs.Items[index]).Content = _pageScroll;
+    }
 
     private void LoadValues(AppSettings s)
     {
@@ -285,18 +373,23 @@ internal sealed class SettingsWindow : Window
         var provider = TranslationProviders.Normalize((_provider.SelectedItem as ComboBoxItem)?.Tag as string);
         var azureKey = _azureKey.Password.Trim();
         var email = _myMemoryEmail.Text.Trim();
+        // Errors above are on the first tab, the ones below on the Translation sources tab.
+        var errorPage = 0;
         if (error == null && provider == TranslationProviders.Azure && azureKey.Length == 0)
         {
             error = L.T("Enter an Azure Translator key to use Azure as the main source, or choose Google Translate.");
+            errorPage = 2;
         }
 
         if (error == null && email.Length > 0 && (!email.Contains('@') || email.Contains(' ')))
         {
             error = L.F("\"{0}\" is not a valid e-mail address.", email);
+            errorPage = 2;
         }
 
         if (error != null)
         {
+            SelectPage(errorPage);
             MessageBox.Show(this, error, "Milon", MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK, L.BoxOptions);
             return;
         }
