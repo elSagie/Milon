@@ -1123,8 +1123,8 @@ internal static class SelfTest
                 var size = line[(line.LastIndexOf(' ') + 1)..].Split('x');
                 return !(double.TryParse(size[0], out var w) && double.TryParse(size[1], out var h) && w >= 519 && w <= 581 && h > 120 && h < 2000);
             }).ToList();
-            Check($"rendered {L.Available.Count} UI languages (popup x 2 styles x 3 views + 3 settings tabs), nothing cut off",
-                bad.Count == 0 && sizes.Count == L.Available.Count * 9 && rendered.Count == sizes.Count,
+            Check($"rendered {L.Available.Count} UI languages (popup x 2 styles x 3 views + 4 settings tabs), nothing cut off",
+                bad.Count == 0 && sizes.Count == L.Available.Count * 10 && rendered.Count == sizes.Count,
                 $"{sizes.Count} renders" + (bad.Count == 0 ? "" : $", wrong size: {string.Join(" | ", bad.Take(3))}"));
         });
 

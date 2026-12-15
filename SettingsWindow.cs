@@ -224,6 +224,45 @@ internal sealed class SettingsWindow : Window
         AddRow(L.T("MyMemory e-mail:"), _myMemoryEmail);
         AddFull(Hint(L.T("When Google Translate limits requests, Milon switches automatically to Azure (if a key is set), then to Wiktionary and MyMemory. An e-mail address (optional) raises MyMemory's free limit from 5,000 to 50,000 characters a day.")));
 
+        NewPage(L.T("About"));
+        AddFull(AboutHeader(icon));
+        AddFull(LinkLine(
+            (L.T("Project page"), AppInfo.ProjectUrl),
+            (L.T("What's new"), AppInfo.ProjectUrl + "/blob/main/CHANGELOG.md"),
+            (L.T("Report a problem"), AppInfo.ProjectUrl + "/issues")));
+
+        AddHeading(L.T("Data sources"));
+        AddFull(LinkLine(
+            ("Google Translate", "https://translate.google.com"),
+            ("Datamuse", "https://www.datamuse.com/api/"),
+            ("Wiktionary (CC BY-SA 4.0)", "https://freedictionaryapi.com"),
+            ("MyMemory", "https://mymemory.translated.net"),
+            ("Azure Translator", "https://azure.microsoft.com/products/ai-services/ai-translator"),
+            ("ExchangeRate-API", "https://www.exchangerate-api.com"),
+            ("currency-api", "https://github.com/fawazahmed0/exchange-api")));
+        AddFull(Hint(L.T("Milon sends the text you look up to these services, and their own terms apply. Screen captures used for OCR never leave this computer.")));
+
+        AddHeading(L.T("This computer"));
+        var ocrLanguages = OcrCapture.InstalledLanguages();
+        AddRow("Windows:", Value(System.Runtime.InteropServices.RuntimeInformation.OSDescription));
+        AddRow(L.T("Screen reading (OCR):"), Value(ocrLanguages.Count > 0 ? string.Join(", ", ocrLanguages) : L.T("not available")));
+        var openFolder = new Button { Content = L.T("Open data folder"), Padding = new Thickness(10, 2, 10, 2) };
+        openFolder.Click += (_, _) => AppController.OpenDataFolder();
+        var copyDetails = new Button { Content = L.T("Copy details"), Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 2, 10, 2) };
+        copyDetails.Click += (_, _) =>
+        {
+            if (ClipboardHelper.TrySetText(Details(current, ocrLanguages)))
+            {
+                copyDetails.Content = L.T("Copied");
+            }
+        };
+        var aboutButtons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+        aboutButtons.Children.Add(openFolder);
+        aboutButtons.Children.Add(copyDetails);
+        aboutButtons.Margin = new Thickness(0, 6, 0, 2);
+        AddFull(aboutButtons);
+        AddFull(Hint(L.T("The data folder holds the settings, the lookup cache and error.log. When reporting a problem, paste the copied details.")));
+
         // All pages share one cell; the hidden ones still take part in layout, so the window is as tall as
         // the longest page and keeps its size when switching tabs. The host moves into the selected tab.
         var pageHost = new Grid { Margin = new Thickness(4, 10, 4, 4) };
@@ -601,6 +640,87 @@ internal sealed class SettingsWindow : Window
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(0, 2, 0, 4),
     };
+
+    // Version numbers, paths and language tags read left to right in every UI language.
+    private static TextBlock Value(string text) => new()
+    {
+        Text = text,
+        TextWrapping = TextWrapping.Wrap,
+        FlowDirection = FlowDirection.LeftToRight,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    private static FrameworkElement AboutHeader(ImageSource? icon)
+    {
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = L.F("Milon {0}", AppInfo.Version), FontSize = 20, FontWeight = FontWeights.SemiBold });
+        text.Children.Add(new TextBlock
+        {
+            Text = L.T("On-click translator for any language, thesaurus and unit/currency converter"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        var copyright = new TextBlock { Foreground = Brushes.Gray, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+        copyright.Inlines.Add(new System.Windows.Documents.Run(AppInfo.Copyright + " · "));
+        copyright.Inlines.Add(Link(L.T("MIT License"), AppInfo.ProjectUrl + "/blob/main/LICENSE"));
+        text.Children.Add(copyright);
+
+        var header = new DockPanel { Margin = new Thickness(0, 2, 0, 8) };
+        if (icon != null)
+        {
+            var image = new System.Windows.Controls.Image { Source = icon, Width = 48, Height = 48, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top };
+            DockPanel.SetDock(image, Dock.Left);
+            header.Children.Add(image);
+        }
+
+        header.Children.Add(text);
+        return header;
+    }
+
+    private static TextBlock LinkLine(params (string Text, string Url)[] links)
+    {
+        var line = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4), LineHeight = 20 };
+        foreach (var (text, url) in links)
+        {
+            if (line.Inlines.Count > 0)
+            {
+                line.Inlines.Add(new System.Windows.Documents.Run("  ·  ") { Foreground = Brushes.Gray });
+            }
+
+            line.Inlines.Add(Link(text, url));
+        }
+
+        return line;
+    }
+
+    private static System.Windows.Documents.Hyperlink Link(string text, string url)
+    {
+        var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(text)) { NavigateUri = new Uri(url), ToolTip = url };
+        link.RequestNavigate += (_, e) =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log("Opening a link failed.", ex);
+            }
+
+            e.Handled = true;
+        };
+        return link;
+    }
+
+    /// <summary>Version and environment, for bug reports (no settings values or keys).</summary>
+    private static string Details(AppSettings settings, IReadOnlyList<string> ocrLanguages) => string.Join(Environment.NewLine,
+        $"Milon {AppInfo.Version}",
+        $"Windows: {System.Runtime.InteropServices.RuntimeInformation.OSDescription} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
+        $".NET: {Environment.Version}",
+        $"OCR: {(ocrLanguages.Count > 0 ? string.Join(", ", ocrLanguages) : "not available")}",
+        $"Languages: {settings.My.Code} ⇄ {settings.Other.Code}, UI {settings.UiCode}",
+        $"Screens: {System.Windows.Forms.Screen.AllScreens.Length}, {System.Windows.Forms.SystemInformation.VirtualScreen.Width}x{System.Windows.Forms.SystemInformation.VirtualScreen.Height} px");
 }
 
 /// <summary>Read-only text box that records the key combination pressed while it has focus.</summary>

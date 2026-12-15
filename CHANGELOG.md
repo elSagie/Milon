@@ -17,6 +17,9 @@
   rather than guessed.
 * **Diagnostics:** when nothing is found, one line describing what was under the cursor (never its text) is written
   to `error.log`.
+* **About tab (Settings → About):** version, copyright and license, links to the project page, the change log and
+  problem reports, the data sources, and this computer's Windows version and installed OCR languages. **Copy details**
+  copies them (no settings values or keys) for a bug report; **Open data folder** opens the settings, cache and log folder.
 * Normal lookups are as fast as before: the extra steps run only when a word isn't found. The installer is about 6 MB
   larger (Windows OCR access).
 ## 2.1

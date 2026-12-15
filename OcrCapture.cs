@@ -79,6 +79,19 @@ internal static partial class OcrCapture
     /// <summary>The OCR language used for the given language codes (most preferred first), or null when none is installed.</summary>
     public static string? EngineLanguage(IEnumerable<string> preferredCodes) => Engine(preferredCodes)?.RecognizerLanguage.LanguageTag;
 
+    /// <summary>The OCR languages installed in Windows (e.g. "en-US"), for the About tab.</summary>
+    public static IReadOnlyList<string> InstalledLanguages()
+    {
+        try
+        {
+            return OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag).ToList();
+        }
+        catch (Exception)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
     public static async Task<string?> ReadWordAsync(ScreenSnapshot snapshot, POINT pt, IEnumerable<string> preferredCodes)
     {
         var engine = Engine(preferredCodes);

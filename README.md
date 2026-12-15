@@ -31,7 +31,8 @@ Download the latest **Milon-x.y-x64.msi** from the [Releases](../../releases) pa
 | Converter | Tray icon → **Converter…**, or the **Convert** tab in the popup |
 
 All four shortcuts can be changed (or disabled) in **Settings** (tray icon → Settings…, or the gear in the popup).
-Settings has three tabs: **Languages & shortcuts**, **Behavior & converter** and **Translation sources**.
+Settings has four tabs: **Languages & shortcuts**, **Behavior & converter**, **Translation sources** and **About**
+(version, links, data sources, and system details to copy into a bug report).
 
 * The direction is automatic: text in **My language** is translated into the **Other language**, and text in the Other
   language (or any third language) into My language. See [Languages](#languages).
