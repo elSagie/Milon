@@ -302,7 +302,9 @@ internal static partial class OcrCapture
             }
         }
 
-        return false;
+        // "GS-LI": short capital fragments joined by hyphens.
+        var parts = core.Split('-');
+        return parts.Length > 1 && parts.All(p => p.Length is > 0 and <= 3 && p.All(char.IsUpper));
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^\d+(st|nd|rd|th|s|am|pm)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]

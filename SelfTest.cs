@@ -480,6 +480,8 @@ internal static class SelfTest
                 Pick(Line(50, "D'11", "1171D", "D'NIW'J"), 110, 60));
             Check("OCR: a bare whole number isn't offered (Hebrew often reads as digits)", Pick(Line(50, "11910"), 120, 60) == null
                 && Pick(Line(50, "1,250.50"), 120, 60) == "1,250.50");
+            Check("OCR: hyphen-joined capital fragments are a misread", Pick(Line(50, "GS-LI"), 120, 60) == null
+                && Pick(Line(50, "WELL-KNOWN"), 120, 60) == "WELL-KNOWN");
             Check("OCR: plausible words", OcrCapture.IsPlausibleWord("iPhone") && OcrCapture.IsPlausibleWord("don't")
                 && OcrCapture.IsPlausibleWord("Über") && OcrCapture.IsPlausibleWord("NASA") && OcrCapture.IsPlausibleWord("Привет")
                 && !OcrCapture.IsPlausibleWord("wOrDs") && !OcrCapture.IsPlausibleWord("a1b") && !OcrCapture.IsPlausibleWord("l"));
@@ -518,20 +520,22 @@ internal static class SelfTest
 
             // Windows has no Hebrew OCR; English OCR reads Hebrew (and Arabic, unless its OCR is installed) as look-alike letters.
             var offered = new List<string>();
-            var misreads = new List<string>();
             foreach (var sample in new[] { "זרים – סיפור נישואים", "הספר החדש של הסופרת", "שלום לכולם, מה שלומכם היום?", "מחיר מבצע לחברי מועדון", "مرحبا بكم في المتجر", "كتاب جديد للكاتبة" })
             {
                 foreach (var px in new[] { 13f, 15f, 18f, 24f })
                 {
                     var read = OcrCapture.RecognizeForTest(Render(sample, System.Drawing.Color.Black, System.Drawing.Color.White, px), english);
-                    misreads.Add(Words(read.Lines));
-                    offered.AddRange(read.Lines.SelectMany(l => l).Select(w => OcrCapture.PickWord(read.Lines,
-                        new System.Windows.Point(w.Bounds.X + w.Bounds.Width / 2, w.Bounds.Y + w.Bounds.Height / 2))).OfType<string>());
+                    var picks = read.Lines.SelectMany(l => l).Select(w => OcrCapture.PickWord(read.Lines,
+                        new System.Windows.Point(w.Bounds.X + w.Bounds.Width / 2, w.Bounds.Y + w.Bounds.Height / 2))).OfType<string>().ToList();
+                    if (picks.Count > 0)
+                    {
+                        offered.Add($"{sample} @{px}px read \"{Words(read.Lines)}\" → {string.Join(", ", picks)}");
+                    }
                 }
             }
 
             Check("OCR: Hebrew/Arabic misread by English OCR isn't offered (24 samples)", offered.Count == 0,
-                offered.Count == 0 ? null : $"offered: {string.Join(", ", offered)} | read: {string.Join(" | ", misreads.Where(m => m.Length > 0).Take(6))}");
+                offered.Count == 0 ? null : string.Join(" | ", offered));
 
             var mixed = new List<string>();
             foreach (var sample in new[] { "Order #4521 from temu@orders.temu.com", "Save 20% on 5 km runs (members only)", "The well-known iPhone app", "Price: $1,250.50 per year" })
