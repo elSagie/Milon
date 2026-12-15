@@ -124,6 +124,7 @@
     "Hours": "Saatler",
     "How to use": "Nasıl kullanılır",
     "If the word can't be read directly, double-click it to select and copy it": "Kelime doğrudan okunamıyorsa çift tıklayarak seçip kopyalayın",
+    "If the word can't be read directly, read it from the screen (OCR)": "Kelime doğrudan okunamıyorsa ekrandan okuyun (OCR)",
     "Inches": "İnç",
     "Invalid shortcut \"{0}\" – fix it in Settings.": "Geçersiz kısayol \"{0}\" – bunu Ayarlar'da düzeltin.",
     "It offers Windows Calculator's categories: currency, volume, length, weight, temperature, energy, area, speed, time, power, data, pressure and angle.": "Windows Hesap Makinesi'nin kategorilerini sunar: para birimi, hacim, uzunluk, ağırlık, sıcaklık, enerji, alan, hız, zaman, güç, veri, basınç ve açı.",

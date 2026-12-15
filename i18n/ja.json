@@ -124,6 +124,7 @@
     "Hours": "営業時間",
     "How to use": "使用方法",
     "If the word can't be read directly, double-click it to select and copy it": "単語が直接読めない場合は、ダブルクリックして選択し、コピーしてください。",
+    "If the word can't be read directly, read it from the screen (OCR)": "単語が直接読めない場合は、画面から読み取ってください (OCR)",
     "Inches": "インチ",
     "Invalid shortcut \"{0}\" – fix it in Settings.": "無効なショートカット「{0}」 – 設定で修正してください。",
     "It offers Windows Calculator's categories: currency, volume, length, weight, temperature, energy, area, speed, time, power, data, pressure and angle.": "Windows 電卓のカテゴリ (通貨、体積、長さ、重量、温度、エネルギー、面積、速度、時間、電力、データ、圧力、角度) を提供します。",

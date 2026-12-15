@@ -434,11 +434,116 @@ internal static class SelfTest
 
         Try("settings JSON", () =>
         {
-            var s = new AppSettings { TranslateHotkey = "Alt+F9", MouseTriggersEnabled = false, PopupFontSize = 16, Theme = "Dark" };
+            var s = new AppSettings { TranslateHotkey = "Alt+F9", MouseTriggersEnabled = false, PopupFontSize = 16, Theme = "Dark", UseOcrFallback = false };
             var back = SettingsStore.Deserialize(SettingsStore.Serialize(s));
             Check("settings round-trip", back != null && back.TranslateHotkey == "Alt+F9" && !back.MouseTriggersEnabled
-                && back.PopupFontSize == 16 && back.Theme == "Dark");
+                && back.PopupFontSize == 16 && back.Theme == "Dark" && !back.UseOcrFallback);
             Check("old settings default to System theme", SettingsStore.Deserialize("""{"TranslateHotkey":"Ctrl+F10"}""")?.Theme == "System");
+            Check("old settings turn OCR on", SettingsStore.Deserialize("""{"TranslateHotkey":"Ctrl+F10"}""")?.UseOcrFallback == true);
+        });
+
+        Try("word at the cursor (OCR)", () =>
+        {
+            // Word boxes as OCR returns them: 10 px per character, 20 px high.
+            IReadOnlyList<OcrWordBox> Line(int y, params string[] words)
+            {
+                var x = 100.0;
+                var boxes = new List<OcrWordBox>();
+                foreach (var w in words)
+                {
+                    boxes.Add(new OcrWordBox(w, new System.Windows.Rect(x, y, w.Length * 10, 20)));
+                    x += w.Length * 10 + 8;
+                }
+
+                return boxes;
+            }
+
+            string? Pick(IReadOnlyList<OcrWordBox> line, double x, double y) =>
+                OcrCapture.PickWord(new[] { line }, new System.Windows.Point(x, y));
+
+            var sender = Line(50, "Temu", "<temu@orders.temu.com>", "Unsubscribe");
+            Check("OCR: word under the cursor", Pick(sender, 115, 60) == "Temu", Pick(sender, 115, 60));
+            Check("OCR: just beside a word", Pick(sender, 143, 60) == "Temu", Pick(sender, 143, 60));
+            // "<temu@orders.temu.com>" starts at x=148; "orders" covers characters 6-11.
+            Check("OCR: clicked part of an e-mail address", Pick(sender, 148 + 8.5 * 10, 60) == "orders", Pick(sender, 148 + 8.5 * 10, 60));
+            Check("OCR: clicked part of a web address", Pick(Line(50, "shop.example.com/books/strangers"), 100 + 25 * 10, 60) == "strangers",
+                Pick(Line(50, "shop.example.com/books/strangers"), 100 + 25 * 10, 60));
+            Check("OCR: nothing far from the text", Pick(sender, 115, 120) == null && Pick(sender, 60, 60) == null);
+            var price = Line(50, "Only", "$25", "today");
+            Check("OCR: price keeps its currency", Pick(price, 100 + 48 + 15, 60) == "$25", Pick(price, 100 + 48 + 15, 60));
+            var distance = Line(50, "about", "5", "km", "away");
+            Check("OCR: number keeps its unit", Pick(distance, 100 + 58 + 5, 60) == "5 km", Pick(distance, 100 + 58 + 5, 60));
+            Check("OCR: two lines, the one under the cursor",
+                OcrCapture.PickWord(new[] { Line(20, "first", "line"), Line(50, "second", "line") }, new System.Windows.Point(110, 58)) == "second");
+            // Hebrew read with English OCR comes back as look-alike digits, apostrophes and capitals.
+            Check("OCR: misread script is rejected", Pick(Line(50, "D'11", "1171D", "D'NIW'J"), 110, 60) == null,
+                Pick(Line(50, "D'11", "1171D", "D'NIW'J"), 110, 60));
+            Check("OCR: a bare whole number isn't offered (Hebrew often reads as digits)", Pick(Line(50, "11910"), 120, 60) == null
+                && Pick(Line(50, "1,250.50"), 120, 60) == "1,250.50");
+            Check("OCR: plausible words", OcrCapture.IsPlausibleWord("iPhone") && OcrCapture.IsPlausibleWord("don't")
+                && OcrCapture.IsPlausibleWord("Über") && OcrCapture.IsPlausibleWord("NASA") && OcrCapture.IsPlausibleWord("Привет")
+                && !OcrCapture.IsPlausibleWord("wOrDs") && !OcrCapture.IsPlausibleWord("a1b") && !OcrCapture.IsPlausibleWord("l"));
+
+            var english = new[] { "en" };
+            if (OcrCapture.EngineLanguage(english) is not { } ocrLanguage)
+            {
+                Write("SKIP  OCR of rendered text (no Windows OCR language is installed)");
+                return;
+            }
+
+            System.Drawing.Bitmap Render(string text, System.Drawing.Color fore, System.Drawing.Color back, float pixels = 15)
+            {
+                var image = new System.Drawing.Bitmap(ScreenSnapshot.StripWidth, ScreenSnapshot.StripHeight);
+                using var g = System.Drawing.Graphics.FromImage(image);
+                g.Clear(back);
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                using var font = new System.Drawing.Font("Segoe UI", pixels, System.Drawing.GraphicsUnit.Pixel);
+                using var brush = new System.Drawing.SolidBrush(fore);
+                g.DrawString(text, font, brush, 20, 38);
+                return image;
+            }
+
+            string Words(IReadOnlyList<IReadOnlyList<OcrWordBox>> lines) => string.Join(" ", lines.SelectMany(l => l).Select(w => w.Text));
+
+            var light = OcrCapture.RecognizeForTest(Render("Strangers: a story of marriage", System.Drawing.Color.Black, System.Drawing.Color.White), english);
+            Check($"OCR reads small UI text ({ocrLanguage})", Words(light.Lines).Contains("Strangers") && Words(light.Lines).Contains("marriage"),
+                $"\"{Words(light.Lines)}\" in {light.Ms} ms (first use)");
+            var dark = OcrCapture.RecognizeForTest(Render("Unsubscribe from these emails", System.Drawing.Color.Gainsboro, System.Drawing.Color.FromArgb(32, 33, 36), 14), english);
+            Check("OCR reads light text on a dark page", Words(dark.Lines).Contains("Unsubscribe") && Words(dark.Lines).Contains("emails"),
+                $"\"{Words(dark.Lines)}\" in {dark.Ms} ms");
+            var story = light.Lines.SelectMany(l => l).FirstOrDefault(w => w.Text == "story");
+            Check("OCR: picks the rendered word", story.Text != null && OcrCapture.PickWord(light.Lines,
+                new System.Windows.Point(story.Bounds.X + story.Bounds.Width / 2, story.Bounds.Y + story.Bounds.Height / 2)) == "story");
+            Check("OCR is fast enough to stay snappy (< 250 ms)", dark.Ms < 250, $"{dark.Ms} ms");
+
+            // Windows has no Hebrew OCR; English OCR reads Hebrew (and Arabic, unless its OCR is installed) as look-alike letters.
+            var offered = new List<string>();
+            var misreads = new List<string>();
+            foreach (var sample in new[] { "זרים – סיפור נישואים", "הספר החדש של הסופרת", "שלום לכולם, מה שלומכם היום?", "מחיר מבצע לחברי מועדון", "مرحبا بكم في المتجر", "كتاب جديد للكاتبة" })
+            {
+                foreach (var px in new[] { 13f, 15f, 18f, 24f })
+                {
+                    var read = OcrCapture.RecognizeForTest(Render(sample, System.Drawing.Color.Black, System.Drawing.Color.White, px), english);
+                    misreads.Add(Words(read.Lines));
+                    offered.AddRange(read.Lines.SelectMany(l => l).Select(w => OcrCapture.PickWord(read.Lines,
+                        new System.Windows.Point(w.Bounds.X + w.Bounds.Width / 2, w.Bounds.Y + w.Bounds.Height / 2))).OfType<string>());
+                }
+            }
+
+            Check("OCR: Hebrew/Arabic misread by English OCR isn't offered (24 samples)", offered.Count == 0,
+                offered.Count == 0 ? null : $"offered: {string.Join(", ", offered)} | read: {string.Join(" | ", misreads.Where(m => m.Length > 0).Take(6))}");
+
+            var mixed = new List<string>();
+            foreach (var sample in new[] { "Order #4521 from temu@orders.temu.com", "Save 20% on 5 km runs (members only)", "The well-known iPhone app", "Price: $1,250.50 per year" })
+            {
+                var read = OcrCapture.RecognizeForTest(Render(sample, System.Drawing.Color.Black, System.Drawing.Color.White, 15), english);
+                if (!read.Lines.All(OcrCapture.LooksLikeText))
+                {
+                    mixed.Add(Words(read.Lines));
+                }
+            }
+
+            Check("OCR: real English with numbers, addresses and brackets is accepted", mixed.Count == 0, string.Join(" | ", mixed));
         });
 
         Try("language settings", () =>

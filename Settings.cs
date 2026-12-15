@@ -81,6 +81,8 @@ public sealed class AppSettings
 
     public bool MouseTriggersEnabled { get; set; } = true;
     public bool UseDoubleClickFallback { get; set; } = true;
+    /// <summary>Read the word from the screen (Windows OCR) when it can't be read directly.</summary>
+    public bool UseOcrFallback { get; set; } = true;
     public bool RestoreClipboard { get; set; } = true;
     public bool CloseWhenClickingOutside { get; set; } = true;
     public bool StartWithWindows { get; set; }

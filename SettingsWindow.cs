@@ -28,6 +28,7 @@ internal sealed class SettingsWindow : Window
     private readonly ComboBox _fontSize;
     private readonly ComboBox _maxSynonyms;
     private readonly CheckBox _mouseEnabled;
+    private readonly CheckBox _ocr;
     private readonly CheckBox _doubleClick;
     private readonly CheckBox _restoreClipboard;
     private readonly CheckBox _closeOutside;
@@ -76,6 +77,7 @@ internal sealed class SettingsWindow : Window
         _translateMouse = MouseCombo(current.TranslateMouse);
         _thesaurusMouse = MouseCombo(current.ThesaurusMouse);
         _mouseEnabled = Check(L.T("Enable mouse shortcuts"), current.MouseTriggersEnabled);
+        _ocr = Check(L.T("If the word can't be read directly, read it from the screen (OCR)"), current.UseOcrFallback);
         _doubleClick = Check(L.T("If the word can't be read directly, double-click it to select and copy it"), current.UseDoubleClickFallback);
         _restoreClipboard = Check(L.T("Restore the clipboard after copying the selection"), current.RestoreClipboard);
         _closeOutside = Check(L.T("Close the popup when clicking outside it"), current.CloseWhenClickingOutside);
@@ -195,6 +197,7 @@ internal sealed class SettingsWindow : Window
 
         NewPage(L.T("Behavior & converter"));
         AddHeading(L.T("Behavior"));
+        AddFull(_ocr);
         AddFull(_doubleClick);
         AddFull(_restoreClipboard);
         AddFull(_closeOutside);
@@ -326,6 +329,7 @@ internal sealed class SettingsWindow : Window
         _translateMouse.Text = string.IsNullOrWhiteSpace(s.TranslateMouse) ? None : s.TranslateMouse;
         _thesaurusMouse.Text = string.IsNullOrWhiteSpace(s.ThesaurusMouse) ? None : s.ThesaurusMouse;
         _mouseEnabled.IsChecked = s.MouseTriggersEnabled;
+        _ocr.IsChecked = s.UseOcrFallback;
         _doubleClick.IsChecked = s.UseDoubleClickFallback;
         _restoreClipboard.IsChecked = s.RestoreClipboard;
         _closeOutside.IsChecked = s.CloseWhenClickingOutside;
@@ -403,6 +407,7 @@ internal sealed class SettingsWindow : Window
         result.TranslateMouse = m1?.ToString() ?? "";
         result.ThesaurusMouse = m2?.ToString() ?? "";
         result.MouseTriggersEnabled = _mouseEnabled.IsChecked == true;
+        result.UseOcrFallback = _ocr.IsChecked == true;
         result.UseDoubleClickFallback = _doubleClick.IsChecked == true;
         result.RestoreClipboard = _restoreClipboard.IsChecked == true;
         result.CloseWhenClickingOutside = _closeOutside.IsChecked == true;

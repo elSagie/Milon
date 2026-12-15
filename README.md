@@ -129,8 +129,18 @@ and switches live when you change it.
 ## How text is captured
 
 1. **UI Automation**: reads the selection or the word under the cursor directly (Word, Edge, Notepad, most modern apps), with no side effects.
-2. **Ctrl+C**: copies the selection, then restores your clipboard. This is skipped in terminals, where Ctrl+C would interrupt the running program.
-3. **Double-click** (mouse shortcut only, optional): selects the word under the cursor, then copies it. This is skipped on buttons, links, list items and in Explorer.
+   It also reads the text of links, buttons and labels. Browsers (Chrome, Edge, Firefox, Electron apps) build their
+   accessibility data only when first asked, so if a browser has nothing yet, Milon asks again after a moment.
+2. **Ctrl+C** (keyboard shortcut): copies the selection, then restores your clipboard. This is skipped in terminals, where Ctrl+C would interrupt the running program.
+3. **OCR** (optional, on by default): reads the word from the screen with Windows' built-in, on-device OCR, for text
+   in images, scanned PDFs and apps that don't expose their text. The screen around the cursor is captured the moment
+   you press the shortcut and kept in memory only. OCR runs only when the steps above find nothing and takes about 10–50 ms.
+   It reads the languages whose Windows OCR is installed (English and most European languages, Russian, Chinese,
+   Japanese, Korean…); Windows has no OCR for Hebrew, Thai or Indic scripts, and text Windows can't read is ignored
+   rather than guessed.
+4. **Double-click** (mouse shortcut only, optional): selects the word under the cursor, then copies it. This is skipped on buttons, links (including text inside a link), list items and in Explorer.
+
+When nothing is found, one line describing what was under the cursor (never its text) is written to `error.log`, to help diagnose apps Milon can't read.
 
 ## Data sources
 
@@ -179,8 +189,8 @@ Requires the .NET 10 SDK on Windows 10/11.
 
 ```powershell
 dotnet build -c Release
-.\bin\Release\net10.0-windows\Milon.exe              # starts in the tray
-.\bin\Release\net10.0-windows\Milon.exe --selftest   # parser, conversion and live API checks
+.\bin\Release\net10.0-windows10.0.19041.0\Milon.exe              # starts in the tray
+.\bin\Release\net10.0-windows10.0.19041.0\Milon.exe --selftest   # parser, conversion, OCR and live API checks
 .\build-installer.ps1                                # dist\Milon-<version>-x64.msi
 ```
 
@@ -209,7 +219,7 @@ dotnet build -c Release
 ## Known limitations
 
 * Apps running as administrator can't be read unless Milon also runs as administrator.
-* Text inside images and PDFs rendered as images isn't detected yet (OCR is planned).
+* Hebrew (and other scripts without Windows OCR) inside images and image-only PDFs can't be read: Windows has no OCR for them.
 * Unit recognition covers common English and Hebrew spellings. Use the drop-downs for anything it doesn't recognize.
 * Pairs without English have no dictionary entries (Google doesn't provide them) and, when Google limits requests,
   only a MyMemory translation.
@@ -217,7 +227,6 @@ dotnet build -c Release
 
 ## Roadmap
 
-* OCR word detection (Windows.Media.Ocr)
 * Code-signed installer
 
 ## License

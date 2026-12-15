@@ -124,6 +124,7 @@
     "Hours": "时间",
     "How to use": "如何使用",
     "If the word can't be read directly, double-click it to select and copy it": "如果无法直接读取该单词，请双击该单词进行选择并复制",
+    "If the word can't be read directly, read it from the screen (OCR)": "如果无法直接读取单词，请从屏幕上读取（OCR）",
     "Inches": "英寸",
     "Invalid shortcut \"{0}\" – fix it in Settings.": "无效的快捷方式“{0}” - 在“设置”中修复它。",
     "It offers Windows Calculator's categories: currency, volume, length, weight, temperature, energy, area, speed, time, power, data, pressure and angle.": "它提供Windows计算器的类别：货币、体积、长度、重量、温度、能量、面积、速度、时间、功率、数据、压力和角度。",

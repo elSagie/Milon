@@ -124,6 +124,7 @@
     "Hours": "시간",
     "How to use": "사용방법",
     "If the word can't be read directly, double-click it to select and copy it": "단어를 직접 읽을 수 없는 경우 해당 단어를 두 번 클릭하여 선택하고 복사하세요.",
+    "If the word can't be read directly, read it from the screen (OCR)": "단어를 직접 읽을 수 없는 경우 화면(OCR)에서 읽습니다.",
     "Inches": "인치",
     "Invalid shortcut \"{0}\" – fix it in Settings.": "잘못된 바로가기 \"{0}\" – 설정에서 수정하세요.",
     "It offers Windows Calculator's categories: currency, volume, length, weight, temperature, energy, area, speed, time, power, data, pressure and angle.": "통화, 부피, 길이, 무게, 온도, 에너지, 면적, 속도, 시간, 전력, 데이터, 압력 및 각도 등 Windows 계산기 카테고리를 제공합니다.",

@@ -124,6 +124,7 @@
     "Hours": "ساعات",
     "How to use": "كيفية الاستخدام",
     "If the word can't be read directly, double-click it to select and copy it": "إذا تعذرت قراءة الكلمة مباشرة، فانقر عليها نقرًا مزدوجًا لتحديدها ونسخها",
+    "If the word can't be read directly, read it from the screen (OCR)": "إذا لم تتمكن من قراءة الكلمة مباشرة، فاقرأها من الشاشة (OCR)",
     "Inches": "بوصة",
     "Invalid shortcut \"{0}\" – fix it in Settings.": "الاختصار \"{0}\" غير صالح – قم بإصلاحه في الإعدادات.",
     "It offers Windows Calculator's categories: currency, volume, length, weight, temperature, energy, area, speed, time, power, data, pressure and angle.": "يقدم فئات Windows Calculator: العملة والحجم والطول والوزن ودرجة الحرارة والطاقة والمساحة والسرعة والوقت والطاقة والبيانات والضغط والزاوية.",

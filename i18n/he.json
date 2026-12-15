@@ -124,6 +124,7 @@
     "Hours": "שעות",
     "How to use": "איך משתמשים",
     "If the word can't be read directly, double-click it to select and copy it": "אם לא ניתן לקרוא את המילה ישירות, לחץ עליה פעמיים כדי לבחור ולהעתיק אותה",
+    "If the word can't be read directly, read it from the screen (OCR)": "אם לא ניתן לקרוא את המילה ישירות, קרא אותה מהמסך (OCR)",
     "Inches": "אינצ'ים",
     "Invalid shortcut \"{0}\" – fix it in Settings.": "קיצור דרך לא חוקי \"{0}\" - תקן אותו בהגדרות.",
     "It offers Windows Calculator's categories: currency, volume, length, weight, temperature, energy, area, speed, time, power, data, pressure and angle.": "הוא מציע את הקטגוריות של מחשבון Windows: מטבע, נפח, אורך, משקל, טמפרטורה, אנרגיה, שטח, מהירות, זמן, כוח, נתונים, לחץ וזווית.",
