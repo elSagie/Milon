@@ -430,7 +430,7 @@ internal sealed class AppController : IDisposable
             MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK, L.BoxOptions);
     }
 
-    private static void OpenDataFolder()
+    internal static void OpenDataFolder()
     {
         try
         {
@@ -467,9 +467,16 @@ internal static class HttpFactory
 
 internal static class AppInfo
 {
+    public const string ProjectUrl = "https://github.com/elSagie/Milon";
+
     /// <summary>"1.3" (or "1.3.1" for a hotfix) from the project's &lt;Version&gt;.</summary>
     public static string Version { get; } =
         typeof(AppInfo).Assembly.GetName().Version is { } v
             ? (v.Build > 0 ? $"{v.Major}.{v.Minor}.{v.Build}" : $"{v.Major}.{v.Minor}")
             : "1.0";
+
+    /// <summary>"Copyright © 2026 Eli Sagie" from the project's &lt;Copyright&gt;.</summary>
+    public static string Copyright { get; } =
+        typeof(AppInfo).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyCopyrightAttribute), false)
+            .OfType<System.Reflection.AssemblyCopyrightAttribute>().FirstOrDefault()?.Copyright ?? "Eli Sagie";
 }

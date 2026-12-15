@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.2
+
+* **Better word detection:** Ctrl+RightClick (and the keyboard shortcut) now finds words it used to miss:
+  * **Browsers:** Chrome, Edge, Firefox and Electron apps build their accessibility data only when first asked and drop
+    it after a while, so the first lookup after a pause often found nothing (for example a sender's name in Gmail).
+    Milon now asks again after a moment, only in browsers and only when the first answer looks unfinished.
+  * **Links, buttons and labels:** their text is read even when the word itself can't be (for example a book title
+    link on a shopping site). Text deep inside a web page is found too.
+  * **Safer double-click:** Milon no longer double-clicks text that is inside a link or button.
+* **OCR (Settings → Behavior):** when the word can't be read any other way, Milon reads it from the screen with
+  Windows' built-in, on-device OCR: text in images, scanned PDFs and apps that don't expose their text. The screen
+  around the cursor is captured when the shortcut is pressed and kept in memory only; OCR runs only after the other
+  methods find nothing (about 10–50 ms). Clicking part of an e-mail or web address gives just that part, and a number
+  keeps its unit or currency. Windows has no OCR for Hebrew, Thai or Indic scripts; text it can't read is ignored
+  rather than guessed.
+* **Diagnostics:** when nothing is found, one line describing what was under the cursor (never its text) is written
+  to `error.log`.
+* **Better UI translations:** wrong machine translations were fixed in 19 languages, e.g. the "Update rates" button
+  (it often read as "update speed" or "fees"), the Light/Dark theme names, "Test key", "Start with Windows", converter
+  categories and units, and the Milon name (no longer transliterated). Examples you type, such as `Ctrl+RightClick`,
+  `5 km` and `westeurope`, are shown as you have to type them.
+* **README in 21 languages:** translated READMEs are in the [`README`](README) folder.
+* **About tab (Settings → About):** version, copyright and license, links to the project page, the change log and
+  problem reports, the data sources, and this computer's Windows version and installed OCR languages. **Copy details**
+  copies them (no settings values or keys) for a bug report; **Open data folder** opens the settings, cache and log folder.
+* Normal lookups are as fast as before: the extra steps run only when a word isn't found. The installer is about 6 MB
+  larger (Windows OCR access).
 ## 2.1
 
 * **Converter rates in both directions:** each half of the frame shows its own rate, `1 USD = 3.3244 ILS` under the
@@ -11,13 +38,13 @@
 
 ## 2.0
 
-Milon now translates between **any languages**, not only Hebrew ⇄ English, and its UI speaks 21 languages.
+Milon now translates between **any languages**, and its UI speaks 21 languages.
 
-* **All languages:** translation works for the ~130 languages Google Translate supports. The 20 most-spoken languages
-  plus Hebrew get full support: tuned language detection, Windows fonts for their scripts, and a UI translation.
+* **All languages:** translation works for the ~130 languages Google Translate supports. 21 languages get full
+  support: tuned language detection, Windows fonts for their scripts, and a UI translation.
 * **My language / Other language (Settings → Languages):** text in My language is translated into the Other language;
   text in the Other language, or in any third language, is translated into My language. Settings from 1.x keep
-  Hebrew ⇄ English with an English UI, so nothing changes until you pick other languages.
+  their language pair with an English UI, so nothing changes until you pick other languages.
 * **Fast detection:** the language is found locally from its script (Hebrew, Cyrillic, Devanagari, kana…) plus small
   word and letter profiles for languages that share a script (English/Spanish, Hindi/Marathi, Arabic/Urdu,
   Chinese/Japanese). When that can't tell, Google detects it in the same request, so there's no extra wait.
@@ -87,7 +114,7 @@ Fewer "Google Translate is temporarily limiting requests" errors:
 
 ## 1.0.0
 
-First release of **Milon**, a Hebrew ⇄ English on-click translator, thesaurus and converter for Windows.
+First release of **Milon**, an on-click translator, thesaurus and converter for Windows.
 
 ### Translate and thesaurus
 * **Shortcuts:** translate the selected text with **Ctrl+F10**, or the word under the mouse with **Ctrl+Right-click**.

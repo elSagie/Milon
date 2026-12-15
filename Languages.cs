@@ -422,7 +422,7 @@ public static class ScriptDetector
 }
 
 /// <summary>
-/// Decides which way to translate, like Babylon: text in "my language" goes to the "other language", text in the
+/// Decides which way to translate: text in "my language" goes to the "other language", text in the
 /// other language (or any third language) comes back to my language. Runs locally in microseconds:
 /// the script decides most cases; small word and letter profiles separate languages that share a script.
 /// When it can't tell, the source is <see cref="Lang.Auto"/> and Google detects it in the same request.

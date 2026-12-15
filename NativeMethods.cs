@@ -242,8 +242,18 @@ internal static class NativeMethods
         }
 
         var root = GetAncestor(hwnd, GA_ROOT);
+        return ClassName(root == IntPtr.Zero ? hwnd : root);
+    }
+
+    public static string ClassName(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+        {
+            return "";
+        }
+
         var sb = new StringBuilder(256);
-        GetClassName(root == IntPtr.Zero ? hwnd : root, sb, sb.Capacity);
+        GetClassName(hwnd, sb, sb.Capacity);
         return sb.ToString();
     }
 

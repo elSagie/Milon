@@ -66,7 +66,7 @@ public enum MouseTriggerButton
 
 public sealed class AppSettings
 {
-    // Babylon-style language pair: text in My language is translated to the Other language, anything else to My language.
+    // Language pair: text in My language is translated to the Other language, anything else to My language.
     // The defaults keep settings from before 2.0 (Hebrew ⇄ English, English UI); new installs use CreateNew().
     public string MyLanguage { get; set; } = "he";
     public string OtherLanguage { get; set; } = "en";
@@ -81,6 +81,8 @@ public sealed class AppSettings
 
     public bool MouseTriggersEnabled { get; set; } = true;
     public bool UseDoubleClickFallback { get; set; } = true;
+    /// <summary>Read the word from the screen (Windows OCR) when it can't be read directly.</summary>
+    public bool UseOcrFallback { get; set; } = true;
     public bool RestoreClipboard { get; set; } = true;
     public bool CloseWhenClickingOutside { get; set; } = true;
     public bool StartWithWindows { get; set; }
