@@ -17,6 +17,11 @@
   rather than guessed.
 * **Diagnostics:** when nothing is found, one line describing what was under the cursor (never its text) is written
   to `error.log`.
+* **Better UI translations:** wrong machine translations were fixed in 19 languages, e.g. the "Update rates" button
+  (it often read as "update speed" or "fees"), the Light/Dark theme names, "Test key", "Start with Windows", converter
+  categories and units, and the Milon name (no longer transliterated). Examples you type, such as `Ctrl+RightClick`,
+  `5 km` and `westeurope`, are shown as you have to type them.
+* **README in 21 languages:** translated READMEs are in the [`README`](README) folder.
 * **About tab (Settings → About):** version, copyright and license, links to the project page, the change log and
   problem reports, the data sources, and this computer's Windows version and installed OCR languages. **Copy details**
   copies them (no settings values or keys) for a bug report; **Open data folder** opens the settings, cache and log folder.
@@ -33,13 +38,13 @@
 
 ## 2.0
 
-Milon now translates between **any languages**, not only Hebrew ⇄ English, and its UI speaks 21 languages.
+Milon now translates between **any languages**, and its UI speaks 21 languages.
 
-* **All languages:** translation works for the ~130 languages Google Translate supports. The 20 most-spoken languages
-  plus Hebrew get full support: tuned language detection, Windows fonts for their scripts, and a UI translation.
+* **All languages:** translation works for the ~130 languages Google Translate supports. 21 languages get full
+  support: tuned language detection, Windows fonts for their scripts, and a UI translation.
 * **My language / Other language (Settings → Languages):** text in My language is translated into the Other language;
   text in the Other language, or in any third language, is translated into My language. Settings from 1.x keep
-  Hebrew ⇄ English with an English UI, so nothing changes until you pick other languages.
+  their language pair with an English UI, so nothing changes until you pick other languages.
 * **Fast detection:** the language is found locally from its script (Hebrew, Cyrillic, Devanagari, kana…) plus small
   word and letter profiles for languages that share a script (English/Spanish, Hindi/Marathi, Arabic/Urdu,
   Chinese/Japanese). When that can't tell, Google detects it in the same request, so there's no extra wait.
@@ -109,7 +114,7 @@ Fewer "Google Translate is temporarily limiting requests" errors:
 
 ## 1.0.0
 
-First release of **Milon**, a Hebrew ⇄ English on-click translator, thesaurus and converter for Windows.
+First release of **Milon**, an on-click translator, thesaurus and converter for Windows.
 
 ### Translate and thesaurus
 * **Shortcuts:** translate the selected text with **Ctrl+F10**, or the word under the mouse with **Ctrl+Right-click**.

@@ -66,7 +66,7 @@ public enum MouseTriggerButton
 
 public sealed class AppSettings
 {
-    // Babylon-style language pair: text in My language is translated to the Other language, anything else to My language.
+    // Language pair: text in My language is translated to the Other language, anything else to My language.
     // The defaults keep settings from before 2.0 (Hebrew ⇄ English, English UI); new installs use CreateNew().
     public string MyLanguage { get; set; } = "he";
     public string OtherLanguage { get; set; } = "en";

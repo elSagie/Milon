@@ -1,12 +1,12 @@
 # Milon
 
-**English** · [עברית](<מילון - קרא-אותי.md>)
+**English** · [العربية](README/README.ar.md) · [বাংলা](README/README.bn.md) · [Deutsch](README/README.de.md) · [Español](README/README.es.md) · [Français](README/README.fr.md) · [עברית](README/README.he.md) · [हिन्दी](README/README.hi.md) · [Bahasa Indonesia](README/README.id.md) · [Italiano](README/README.it.md) · [日本語](README/README.ja.md) · [한국어](README/README.ko.md) · [मराठी](README/README.mr.md) · [Português](README/README.pt.md) · [Русский](README/README.ru.md) · [தமிழ்](README/README.ta.md) · [తెలుగు](README/README.te.md) · [Türkçe](README/README.tr.md) · [اردو](README/README.ur.md) · [Tiếng Việt](README/README.vi.md) · [简体中文](README/README.zh-CN.md)
 
-**Milon** (מילון, "dictionary") is a small Windows tray utility, in the spirit of Babylon. It translates between
-**any two languages** on click (Hebrew ⇄ English out of the box), shows a **thesaurus** and **converts** prices and
-measurements like Windows Calculator. Its UI is available in 21 languages.
+**Milon** (Hebrew for "dictionary") is a small Windows tray utility. It translates between **any two languages** on
+click, shows a **thesaurus** and **converts** prices and measurements like Windows Calculator. Its UI is available in
+21 languages.
 
-Current version: **2.1** (see [CHANGELOG](CHANGELOG.md)).
+Current version: **2.2** (see [CHANGELOG](CHANGELOG.md)).
 
 <img src="design/snapshots/Bridge-light-translate.png" alt="Milon popup: 'happy' translated to Hebrew, Bridge style" width="440">
 
@@ -46,31 +46,31 @@ Settings has four tabs: **Languages & shortcuts**, **Behavior & converter**, **T
 
 ## Languages
 
-**Settings → Languages** sets the language pair, like Babylon:
+**Settings → Languages** sets the language pair:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| **My language** | Your Windows display language (Hebrew when upgrading from 1.x) | Everything you look up that isn't in My language is translated into it |
-| **Translate into** | English (Hebrew if My language is English) | Text in My language is translated into this language |
-| **Milon's language** | Same as My language (English when upgrading from 1.x) | The language of the menus, popup and settings |
+| **My language** | Your Windows display language | Everything you look up that isn't in My language is translated into it |
+| **Translate into** | English (when My language is English, pick the language you want here) | Text in My language is translated into this language |
+| **Milon's language** | Same as My language | The language of the menus, popup and settings |
 
-* **Coverage:** every language Google Translate supports (~130). The 20 most-spoken languages plus Hebrew have full
-  support: English, Chinese, Hindi, Spanish, Arabic, French, Bengali, Portuguese, Russian, Indonesian, Urdu, German,
-  Japanese, Marathi, Telugu, Turkish, Tamil, Vietnamese, Korean, Italian and Hebrew. Full support means tuned
-  detection, a Windows font for the script and a UI translation.
+* **Coverage:** every language Google Translate supports (~130). 21 languages have full support: English, Chinese,
+  Hindi, Spanish, Arabic, French, Bengali, Portuguese, Russian, Indonesian, Urdu, German, Japanese, Marathi, Telugu,
+  Turkish, Tamil, Vietnamese, Korean, Italian and Hebrew. Full support means tuned detection, a Windows font for the
+  script and a UI translation.
 * **Detection is local and instant:** the script (Hebrew, Cyrillic, Devanagari, kana…) decides most cases. Languages
   that share a script are told apart by their typical letters and most common words (`¿Dónde está?` is Spanish).
   When it's unclear (a single word like `casa`), Google detects the language in the same request. Only if the text
   turns out to be in the target language is it sent once more, the other way.
 * **What you get per pair:** with English on one side, you get the full dictionary, synonyms on both sides and
-  definitions. Pairs without English (e.g. Spanish → Hebrew) get the translation and source-language synonyms. For
+  definitions. Pairs without English (e.g. Spanish → Japanese) get the translation and source-language synonyms. For
   those synonyms Milon makes one extra request into English, in parallel, so the popup isn't slower, but it uses
   Google's free quota a little faster. Antonyms are English only.
 * **Right-to-left:** Hebrew, Arabic, Urdu, Persian and other right-to-left text is shown right to left. With a Hebrew,
   Arabic or Urdu UI the whole popup and Settings window are mirrored.
 * **UI translations:** the English text is the source; the other 20 languages are machine translations
-  (`i18n\<code>.json`, Hebrew corrected by hand) and are open to review. Currency names come from Windows and stay
-  in English.
+  (`i18n\<code>.json`) and are open to review. Currency names come from Windows and stay in English.
+* **This README in other languages:** see the [`README`](README) folder (machine-translated from this English version).
 
 ## Converter
 
@@ -165,11 +165,11 @@ which has no dictionary or synonym data. Milon handles the limit instead:
 * **Backup sources**, used automatically in this order:
   1. **Azure Translator**, if you add your own key in **Settings → Translation sources**.
      The free F0 tier includes 2 million characters a month. It translates every language; dictionary lookups work
-     between English and about 50 languages (including Hebrew). You can also make Azure the main source.
+     between English and about 50 languages. You can also make Azure the main source.
   2. **[Wiktionary](https://en.wiktionary.org)** through [freedictionaryapi.com](https://freedictionaryapi.com) (free, no key,
      1,000 requests an hour) for single words and short phrases when English is one side: English meanings of words in
-     other languages, and English definitions, synonyms and translations. Inflected words (הלכתי, casas) and prefixed
-     Hebrew words (בבית) are looked up by their base form.
+     other languages, and English definitions, synonyms and translations. Inflected words (e.g. `casas`) are looked up
+     by their base form.
      Wiktionary content is [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the popup links to the source page.
   3. **[MyMemory](https://mymemory.translated.net)** (free, no key) for sentences, for pairs without English, and for
      words Wiktionary can't translate. It allows 5,000 characters a day, or 50,000 if you enter an e-mail address in Settings.
@@ -201,8 +201,8 @@ dotnet build -c Release
   The installer sources are in `installer\`. The app icon `assets\Milon.ico` is drawn by `IconFactory.cs`; after changing
   the design, recreate it with `Milon.exe --export-icon assets\Milon.ico` (or delete it and run the script again).
 * **CI:** GitHub Actions builds the MSI on every push to `main` (see `.github/workflows/ci.yml`).
-* **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md` and both READMEs, build, then run
-  `gh release create vX.Y dist\Milon-X.Y-x64.msi`. Newer MSIs upgrade older installs in place.
+* **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md`, `README.md` and the translated READMEs in
+  `README\`, build, then run `gh release create vX.Y dist\Milon-X.Y-x64.msi`. Newer MSIs upgrade older installs in place.
 * **Self-test:** also renders every popup style off-screen, and the popup and every Settings tab in all 21 UI languages
   (checking that nothing is cut off and that the converter's unit pickers line up). `--snapshots <folder>` saves them as PNGs.
 * **UI strings:** user-visible text is written in English inside `L.T("…")` / `L.F("…", args)` (see `Localization.cs`).
@@ -220,11 +220,11 @@ dotnet build -c Release
 ## Known limitations
 
 * Apps running as administrator can't be read unless Milon also runs as administrator.
-* Hebrew (and other scripts without Windows OCR) inside images and image-only PDFs can't be read: Windows has no OCR for them.
-* Unit recognition covers common English and Hebrew spellings. Use the drop-downs for anything it doesn't recognize.
+* Text in scripts without Windows OCR (Hebrew, Thai, Indic scripts…) can't be read inside images and image-only PDFs.
+* Unit recognition covers common English (and some Hebrew) spellings. Use the drop-downs for anything it doesn't recognize.
 * Pairs without English have no dictionary entries (Google doesn't provide them) and, when Google limits requests,
   only a MyMemory translation.
-* UI translations other than English are machine-made (Hebrew corrected by hand); corrections are welcome.
+* UI translations other than English are machine-made; corrections are welcome.
 
 ## Roadmap
 

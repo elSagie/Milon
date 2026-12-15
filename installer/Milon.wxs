@@ -15,7 +15,7 @@
            Language="1033"
            Compressed="yes">
 
-    <SummaryInformation Description="Milon – Hebrew/English translator, thesaurus and converter" />
+    <SummaryInformation Description="Milon – translator for any language, thesaurus and converter" />
 
     <!-- Installing a newer version replaces the old one; older versions can't be installed over newer ones. -->
     <MajorUpgrade DowngradeErrorMessage="A newer version of Milon is already installed." />
@@ -44,7 +44,7 @@
       <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
         <Shortcut Id="MilonStartMenu"
                   Name="Milon"
-                  Description="Hebrew/English translator, thesaurus and converter"
+                  Description="Translator for any language, thesaurus and converter"
                   Target="[#MilonExe]"
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU" Key="Software\Milon" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
