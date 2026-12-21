@@ -6,17 +6,34 @@
 click, shows a **thesaurus** and **converts** prices and measurements like Windows Calculator. Its UI is available in
 21 languages.
 
-Current version: **2.2** (see [CHANGELOG](CHANGELOG.md)).
+Current version: **2.2.2** (see [CHANGELOG](CHANGELOG.md)) · Website: <https://elsagie.github.io/Milon/>
 
 <img src="design/snapshots/Bridge-light-translate.png" alt="Milon popup: 'happy' translated to Hebrew, Bridge style" width="440">
 
 ## Install
 
-Download the latest **Milon-x.y-x64.msi** from the [Releases](../../releases) page and run it.
+Milon is free. Pick whichever way you like:
 
-* **No admin or .NET needed:** it installs for the current user into `%LocalAppData%\Programs\Milon`, with a Start menu shortcut.
-* **SmartScreen:** the installer isn't code-signed yet. If Windows SmartScreen warns, choose **More info → Run anyway**.
+| Way | How | Updates |
+|---|---|---|
+| **Microsoft Store** | Search for *Milon* in the Store (link on the [website](https://elsagie.github.io/Milon/#download) once it's listed) | Automatic |
+| **winget** | `winget install EliSagie.Milon` (once the package is published) | `winget upgrade EliSagie.Milon` |
+| **Installer** | Download **Milon-x.y-x64.msi** (or **-arm64.msi** for Windows on ARM PCs) from [Releases](../../releases) and run it | Milon tells you when a new version is out |
+
+* **No admin or .NET needed:** the MSI installs for the current user into `%LocalAppData%\Programs\Milon`, with a Start menu shortcut.
+* **SmartScreen:** until the installers are signed (see [Code signing policy](#code-signing-policy)), Windows SmartScreen
+  may warn about a new download. Choose **More info → Run anyway**. The Store and winget versions don't show this warning.
+* **Checksums:** every release lists the installers' SHA256 hashes in `SHA256SUMS.txt`.
+* **New versions:** the MSI version checks GitHub once a day and shows a tray notice when a new release is out (turn it off in
+  **Settings → Behavior & converter**, or use **Check for updates…** in the tray menu). Nothing is downloaded automatically.
 * **Uninstall:** use **Settings → Apps → Installed apps → Milon**. This also removes the *Start with Windows* entry.
+
+### Requirements
+
+* **Windows:** Windows 10 version 1809 or later, or Windows 11, on an x64 or ARM64 PC.
+* **.NET:** nothing to install. The installers and the Store version include the .NET 10 runtime. Only building from source needs the .NET 10 SDK.
+* **Internet connection:** for translations, synonyms and exchange rates. The converter also works offline, with the last downloaded rates.
+* **Optional:** reading text from the screen (OCR) and spelling suggestions use Windows' built-in support for the languages added in Windows' language settings.
 
 ## Usage
 
@@ -78,7 +95,7 @@ The **Convert** tab works like Windows Calculator's converters, with the same 13
 Currency, Volume, Length, Weight and Mass, Temperature, Energy, Area, Speed, Time, Power, Data, Pressure and Angle.
 
 * **Automatic detection:** using a shortcut on a number opens the converter instead of the translator.
-  The unit or currency next to the number is recognized, in English or Hebrew: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` and more.
+  The unit or currency next to the number is recognized by its symbol, currency code or common name: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` and more.
   * **Prices** are converted to your home currency, and from the home currency to USD.
   * **Measurements** are converted to their metric/imperial counterpart (km → miles, °C → °F, kg → lb...).
   * **A bare number** uses the last category and units you picked, like Calculator does.
@@ -193,16 +210,30 @@ dotnet build -c Release
 .\bin\Release\net10.0-windows10.0.19041.0\Milon.exe              # starts in the tray
 .\bin\Release\net10.0-windows10.0.19041.0\Milon.exe --selftest   # parser, conversion, OCR and live API checks
 .\build-installer.ps1                                # dist\Milon-<version>-x64.msi
+.\build-installer.ps1 -Runtime win-x64, win-arm64    # also dist\Milon-<version>-arm64.msi
+.\packaging\build-msix.ps1                           # dist\Milon-<version>.msixbundle for the Microsoft Store
 ```
 
-* **`build-installer.ps1`:** checks the UI string tables, publishes a self-contained single-file `Milon.exe`, runs the
-  offline self-test and builds the MSI.
+* **`build-installer.ps1`:** checks the UI string tables, publishes a self-contained single-file `Milon.exe` per
+  runtime, runs the offline self-test (skipped for ARM64 on an x64 PC) and builds the MSI.
   The MSI is built with [WiX Toolset](https://wixtoolset.org) v5, which `dotnet build` downloads automatically.
   The installer sources are in `installer\`. The app icon `assets\Milon.ico` is drawn by `IconFactory.cs`; after changing
   the design, recreate it with `Milon.exe --export-icon assets\Milon.ico` (or delete it and run the script again).
-* **CI:** GitHub Actions builds the MSI on every push to `main` (see `.github/workflows/ci.yml`).
+* **`packaging\build-msix.ps1`:** builds the Store version (`-p:MilonStore=true`), which uses the package's startup task
+  instead of the registry for *Start with Windows*, leaves updates to the Store, and keeps its data in the package's
+  folder. Package identity comes from `packaging\store-identity.json`; the logos are drawn by `Milon.exe --export-logos`.
+  The packaging tools come from the `Microsoft.Windows.SDK.BuildTools` NuGet package, so no Windows SDK install is needed.
+  The Store signs the uploaded bundle; `-CertificateThumbprint` signs a local test package.
+* **CI:** GitHub Actions builds both MSIs and the Store bundle on every push to `main` (`.github/workflows/ci.yml`).
 * **Releasing:** bump `<Version>` in `Milon.csproj`, update `CHANGELOG.md`, `README.md` and the translated READMEs in
-  `README\`, build, then run `gh release create vX.Y dist\Milon-X.Y-x64.msi`. Newer MSIs upgrade older installs in place.
+  `README\`, commit, then push a tag `vX.Y`. The [release workflow](.github/workflows/release.yml) builds the MSIs,
+  signs them through SignPath (once set up), and creates a **draft** release with `SHA256SUMS.txt`. Publishing the
+  draft triggers the winget update ([winget.yml](.github/workflows/winget.yml)); upload the `store-package` artifact to
+  Partner Center. Newer MSIs upgrade older installs in place. See [docs/launch-playbook.md](docs/launch-playbook.md)
+  for the one-time setup.
+* **winget manifest:** `packaging\New-WingetManifest.ps1` writes the manifest for the MSIs in `dist\` (first submission).
+* **Website:** `site\index.html`, published to GitHub Pages by [pages.yml](.github/workflows/pages.yml) together with
+  `design\snapshots`.
 * **Self-test:** also renders every popup style off-screen, and the popup and every Settings tab in all 21 UI languages
   (checking that nothing is cut off and that the converter's unit pickers line up). `--snapshots <folder>` saves them as PNGs.
 * **UI strings:** user-visible text is written in English inside `L.T("…")` / `L.F("…", args)` (see `Localization.cs`).
@@ -216,22 +247,53 @@ dotnet build -c Release
 * **Settings and errors:** `%APPDATA%\Milon\settings.json` and `error.log` in the same folder.
 * **Lookup cache:** `%APPDATA%\Milon\cache.json`. It's safe to delete.
 * **Upgrading from Instant Translator:** settings from the old `%APPDATA%\InstantTranslator` folder are copied on first start.
+* **Microsoft Store version:** the same files live in the package's own folder
+  (`%LocalAppData%\Packages\<package>\LocalState`; tray menu → **Open data folder**), which Windows removes on uninstall.
+  On first start it copies `settings.json` and `rates.json` from an earlier MSI install.
 
 ## Known limitations
 
 * Apps running as administrator can't be read unless Milon also runs as administrator.
 * Text in scripts without Windows OCR (Hebrew, Thai, Indic scripts…) can't be read inside images and image-only PDFs.
-* Unit recognition covers common English (and some Hebrew) spellings. Use the drop-downs for anything it doesn't recognize.
+* Unit recognition covers common symbols, currency codes and unit spellings. Use the drop-downs for anything it doesn't recognize.
 * Pairs without English have no dictionary entries (Google doesn't provide them) and, when Google limits requests,
   only a MyMemory translation.
-* UI translations other than English are machine-made; corrections are welcome.
+* "Did you mean" without Google comes from Windows' spell checker, so it covers only the languages Windows has spell
+  checking installed for, and its guesses are less reliable than Google's.
+* UI translations other than English are machine-made; corrections are welcome
+  (see [CONTRIBUTING](CONTRIBUTING.md#review-a-ui-translation)).
 
 ## Roadmap
 
-* Code-signed installer
+* Signed installers through SignPath Foundation (see [Code signing policy](#code-signing-policy))
+
+## Privacy
+
+Milon has no accounts, ads, analytics or telemetry. It sends the text you look up to the translation services listed
+under [Data sources](#data-sources), downloads exchange rates, and (MSI version) checks GitHub once a day for a new
+release. Everything else stays on your PC. Full details: [PRIVACY.md](PRIVACY.md).
+
+## Code signing policy
+
+Milon's release installers are built from this repository by GitHub Actions
+([release workflow](.github/workflows/release.yml)) and are being set up for free code signing provided by
+[SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org).
+Until that is approved, the MSIs on the Releases page are unsigned; the Microsoft Store version is signed by Microsoft.
+
+* **Committers and reviewers:** [@elSagie](https://github.com/elSagie)
+* **Approvers:** [@elSagie](https://github.com/elSagie)
+* **Privacy policy:** [PRIVACY.md](PRIVACY.md). This program will not transfer any information to other networked
+  systems unless specifically requested by the user or the person installing or operating it, apart from the
+  services listed there.
+
+## Contributing
+
+Bug reports, ideas and corrections to the UI translations are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and
+[SECURITY.md](SECURITY.md) for reporting security problems.
 
 ## License
 
 [MIT](LICENSE). Milon sends the text you look up to Google Translate and Datamuse (and, when needed, to Azure Translator,
-freedictionaryapi.com and MyMemory), and downloads exchange rates from the services listed under [Data sources](#data-sources).
-Those services' own terms apply. Dictionary data from Wiktionary is licensed under CC BY-SA 4.0.
+freedictionaryapi.com and MyMemory), downloads exchange rates from the services listed under [Data sources](#data-sources),
+and checks GitHub for new versions. Those services' own terms apply. Dictionary data from Wiktionary is licensed under
+CC BY-SA 4.0. Milon is an independent project, not affiliated with Google or Microsoft.

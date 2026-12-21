@@ -33,6 +33,7 @@ internal sealed class SettingsWindow : Window
     private readonly CheckBox _restoreClipboard;
     private readonly CheckBox _closeOutside;
     private readonly CheckBox _startup;
+    private readonly CheckBox _checkUpdates;
     private readonly CheckBox _autoConvert;
     private readonly ComboBox _homeCurrency;
     private readonly ComboBox _provider;
@@ -82,6 +83,7 @@ internal sealed class SettingsWindow : Window
         _restoreClipboard = Check(L.T("Restore the clipboard after copying the selection"), current.RestoreClipboard);
         _closeOutside = Check(L.T("Close the popup when clicking outside it"), current.CloseWhenClickingOutside);
         _startup = Check(L.T("Start with Windows"), current.StartWithWindows);
+        _checkUpdates = Check(L.T("Tell me when a new version is available (checks GitHub once a day)"), current.CheckForUpdates);
         _autoConvert = Check(L.T("Open the converter when the shortcut is used on a number, price or measurement"), current.AutoConvertNumbers);
 
         // Tag holds the stored value: "" = follow the Windows region.
@@ -202,6 +204,12 @@ internal sealed class SettingsWindow : Window
         AddFull(_restoreClipboard);
         AddFull(_closeOutside);
         AddFull(_startup);
+        if (UpdateChecker.IsAvailable)
+        {
+            // The Store package is updated by the Store.
+            AddFull(_checkUpdates);
+        }
+
         AddRow(L.T("Popup style:"), _popupStyle);
         AddRow(L.T("Theme:"), _theme);
         AddFull(Hint(L.T("System follows Windows (Settings → Personalization → Colors → app mode).")));
@@ -373,6 +381,7 @@ internal sealed class SettingsWindow : Window
         _restoreClipboard.IsChecked = s.RestoreClipboard;
         _closeOutside.IsChecked = s.CloseWhenClickingOutside;
         _startup.IsChecked = s.StartWithWindows;
+        _checkUpdates.IsChecked = s.CheckForUpdates;
         SelectTheme(s.Theme);
         SelectPopupStyle(s.PopupStyle);
         _autoConvert.IsChecked = s.AutoConvertNumbers;
@@ -451,6 +460,7 @@ internal sealed class SettingsWindow : Window
         result.RestoreClipboard = _restoreClipboard.IsChecked == true;
         result.CloseWhenClickingOutside = _closeOutside.IsChecked == true;
         result.StartWithWindows = _startup.IsChecked == true;
+        result.CheckForUpdates = _checkUpdates.IsChecked == true;
         result.Theme = ThemeHelper.Normalize((_theme.SelectedItem as ComboBoxItem)?.Tag as string);
         result.PopupStyle = PopupStyles.Parse((_popupStyle.SelectedItem as ComboBoxItem)?.Tag as string).ToString();
         result.AutoConvertNumbers = _autoConvert.IsChecked == true;

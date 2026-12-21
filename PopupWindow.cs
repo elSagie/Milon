@@ -550,7 +550,19 @@ internal sealed class PopupWindow : Window
 
         try
         {
-            var result = await _service.LookupAsync(text, mode, cts.Token, from, to);
+            // The translation is shown as soon as it's known; synonyms and definitions fill in when they arrive.
+            var finished = false;
+            var progress = new Progress<LookupResult>(partial =>
+            {
+                if (!finished && _cts == cts)
+                {
+                    _current = partial;
+                    Render(partial);
+                    ScheduleReposition();
+                }
+            });
+            var result = await _service.LookupAsync(text, mode, cts.Token, from, to, progress);
+            finished = true;
             if (_cts != cts)
             {
                 return;
@@ -561,7 +573,13 @@ internal sealed class PopupWindow : Window
         }
         catch (OperationCanceledException)
         {
-            if (_cts == cts)
+            if (_cts == cts && _current is { ExtrasPending: true } shown)
+            {
+                // The translation is already on screen; only the extras didn't make it.
+                _current = shown.Snapshot(extrasPending: false);
+                Render(_current);
+            }
+            else if (_cts == cts)
             {
                 RenderPending("—", L.T("The lookup timed out. Check your internet connection and try again."));
             }
@@ -662,7 +680,9 @@ internal sealed class PopupWindow : Window
         _sourceLang = r.Source;
         _queryBox.Text = r.Query;
 
-        var translation = string.IsNullOrWhiteSpace(r.Translation) ? "—" : r.Translation;
+        // A misspelled word has no translation; its box stays empty and the suggestion explains why.
+        var misspelled = r.SpellingSuggestion != null && string.IsNullOrWhiteSpace(r.Translation);
+        var translation = misspelled ? "" : string.IsNullOrWhiteSpace(r.Translation) ? "—" : r.Translation;
         var alts = r.Dictionary
             .SelectMany(g => g.Terms)
             .Select(t => t.Word)
@@ -679,9 +699,23 @@ internal sealed class PopupWindow : Window
             ArrowBadge(r.Source, r.Target, stacked),
             out _));
 
-        if (r.Mode == LookupMode.Translate)
+        if (r.SpellingSuggestion is { } suggestion)
+        {
+            var empty = !misspelled ? null
+                : r.Mode == LookupMode.Translate ? L.T("No dictionary entries for this text.")
+                : L.T("No synonyms found for this text.");
+            _body.Children.Add(SpellingSuggestionLine(suggestion, r.Source, empty));
+        }
+
+        // When misspelled, the empty-result note is part of the suggestion line and there is nothing else to show.
+        if (!misspelled && r.Mode == LookupMode.Translate)
         {
             RenderDictionary(r, compact: false);
+            if (r.ExtrasPending)
+            {
+                _body.Children.Add(Small(L.T("Loading synonyms…"), italic: true));
+            }
+
             RenderSynonyms(L.F("Synonyms · {0}", r.Source.DisplayName()), r.SourceSynonyms, r.Source, null);
             if (r.TargetSynonymsFor != null)
             {
@@ -690,16 +724,24 @@ internal sealed class PopupWindow : Window
                     r.TargetSynonyms, r.Target, null);
             }
 
-            if (r.IsShortText && r.Dictionary.Count == 0 && r.SourceSynonyms.Count == 0)
+            if (r.IsShortText && !r.ExtrasPending && r.Dictionary.Count == 0 && r.SourceSynonyms.Count == 0)
             {
                 _body.Children.Add(Small(L.T("No dictionary entries for this text."), italic: true));
             }
         }
-        else
+        else if (!misspelled)
         {
-            RenderSynonyms(
-                L.F("Synonyms · {0}", r.Source.DisplayName()), r.SourceSynonyms, r.Source,
-                r.IsShortText ? L.T("No synonyms found for this text.") : null);
+            if (r.ExtrasPending)
+            {
+                _body.Children.Add(SectionTitle(L.F("Synonyms · {0}", r.Source.DisplayName())));
+                _body.Children.Add(Small(L.T("Loading synonyms…"), italic: true));
+            }
+            else
+            {
+                RenderSynonyms(
+                    L.F("Synonyms · {0}", r.Source.DisplayName()), r.SourceSynonyms, r.Source,
+                    r.IsShortText ? L.T("No synonyms found for this text.") : null);
+            }
 
             if (r.Antonyms.Count > 0)
             {
@@ -718,6 +760,46 @@ internal sealed class PopupWindow : Window
 
         SetFooter(r);
         UpdateChrome();
+    }
+
+    /// <summary>"Did you mean: …" – the corrected spelling, which looks itself up when clicked.</summary>
+    /// <param name="prefix">Shown before it, e.g. "No dictionary entries for this text." when the word wasn't translated.</param>
+    private TextBlock SpellingSuggestionLine(string suggestion, Lang lang, string? prefix)
+    {
+        var line = new TextBlock
+        {
+            Foreground = Muted,
+            FontSize = Base - 0.5,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(2, 6, 2, 2),
+        };
+        if (prefix != null)
+        {
+            line.Inlines.Add(new Run(prefix + " "));
+        }
+
+        line.Inlines.Add(new Run(L.T("Did you mean:") + " "));
+        var link = new Hyperlink(new Run(suggestion))
+        {
+            Foreground = Accent,
+            Cursor = Cursors.Hand,
+            TextDecorations = null,
+            FontWeight = FontWeights.Bold,
+            FontStyle = FontStyles.Italic,
+            FlowDirection = Flow(lang),
+            ToolTip = _mode == LookupMode.Translate ? L.T("Click to translate") : L.T("Click for synonyms"),
+        };
+        link.Click += (_, _) =>
+        {
+            if (_currentText.Length > 0)
+            {
+                _history.Push((_currentText, _mode, _from, _to));
+            }
+
+            StartLookup(suggestion, _mode, _from, _to);
+        };
+        line.Inlines.Add(link);
+        return line;
     }
 
     private void RenderDictionary(LookupResult r, bool compact)

@@ -16,11 +16,20 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Build installer (publish, offline self-test, MSI)
+      - name: Build installers (publish, offline self-test, MSI for x64 and ARM64)
         shell: pwsh
-        run: ./build-installer.ps1
+        run: ./build-installer.ps1 -Runtime win-x64, win-arm64
+
+      - name: Build the Microsoft Store package
+        shell: pwsh
+        run: ./packaging/build-msix.ps1 -SkipTests
 
       - uses: actions/upload-artifact@v4
         with:
           name: Milon-msi
           path: dist/*.msi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Milon-store-package
+          path: dist/*.msixbundle

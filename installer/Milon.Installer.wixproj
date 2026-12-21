@@ -1,20 +1,22 @@
 <Project Sdk="WixToolset.Sdk/5.0.2">
 
   <!--
-    Builds dist\Milon-<version>-x64.msi from the self-contained publish output.
-    Normally run through build-installer.ps1, which publishes the app first:
-      dotnet build installer\Milon.Installer.wixproj -c Release -p:MilonVersion=1.3.0 -p:MilonFileVersion=1.3 -p:MilonPublishDir=<path>
+    Builds Milon-<version>-<arch>.msi from the self-contained publish output.
+    Normally run through build-installer.ps1, which publishes the app first and copies the MSI into dist\:
+      dotnet build installer\Milon.Installer.wixproj -c Release -p:MilonVersion=1.3.0 -p:MilonFileVersion=1.3 -p:MilonArch=x64 -p:MilonPublishDir=<path>
     MilonVersion is the three-part MSI ProductVersion; MilonFileVersion is the release name used in the file name.
+    MilonArch is x64 or arm64.
   -->
   <PropertyGroup>
     <MilonVersion Condition="'$(MilonVersion)' == ''">1.0.0</MilonVersion>
     <MilonFileVersion Condition="'$(MilonFileVersion)' == ''">$(MilonVersion)</MilonFileVersion>
-    <MilonPublishDir Condition="'$(MilonPublishDir)' == ''">$(MSBuildThisFileDirectory)..\publish</MilonPublishDir>
-    <OutputName>Milon-$(MilonFileVersion)-x64</OutputName>
+    <MilonArch Condition="'$(MilonArch)' == ''">x64</MilonArch>
+    <MilonPublishDir Condition="'$(MilonPublishDir)' == ''">$(MSBuildThisFileDirectory)..\publish\win-$(MilonArch)</MilonPublishDir>
+    <OutputName>Milon-$(MilonFileVersion)-$(MilonArch)</OutputName>
     <OutputType>Package</OutputType>
-    <Platform>x64</Platform>
-    <InstallerPlatform>x64</InstallerPlatform>
-    <OutputPath>$(MSBuildThisFileDirectory)..\dist\</OutputPath>
+    <Platform>$(MilonArch)</Platform>
+    <InstallerPlatform>$(MilonArch)</InstallerPlatform>
+    <OutputPath>$(MSBuildThisFileDirectory)..\obj\installer\$(MilonArch)\</OutputPath>
     <Cultures>en-US</Cultures>
     <DefineConstants>ProductVersion=$(MilonVersion);PublishDir=$([MSBuild]::EnsureTrailingSlash('$(MilonPublishDir)'));AssetsDir=$(MSBuildThisFileDirectory)..\assets\</DefineConstants>
     <!-- ICE91 only warns that per-user files can't be installed for all users, which is intended here. -->

@@ -6,7 +6,7 @@
 übersetzt per Klick zwischen **zwei beliebigen Sprachen**, zeigt einen **Thesaurus** an und **rechnet** Preise und
 Maßangaben um – wie der Windows-Rechner. Die Benutzeroberfläche ist in 21 Sprachen verfügbar.
 
-Aktuelle Version: **2.2** (siehe [CHANGELOG](../CHANGELOG.md)).
+Aktuelle Version: **2.2.2** (siehe [CHANGELOG](../CHANGELOG.md)).
 
 <img src="../design/snapshots/Bridge-light-translate.png" alt="Milon-Popup: „happy“ ins Hebräische übersetzt, Stil Brücke" width="440">
 
@@ -17,6 +17,13 @@ Laden Sie die neueste **Milon-x.y-x64.msi** von der Seite [Releases](https://git
 * **Weder Administratorrechte noch .NET erforderlich:** Milon wird für den aktuellen Benutzer in `%LocalAppData%\Programs\Milon` installiert, mit einer Verknüpfung im Startmenü.
 * **SmartScreen:** Das Installationsprogramm ist noch nicht codesigniert. Falls Windows SmartScreen eine Warnung anzeigt, wählen Sie **Weitere Informationen → Trotzdem ausführen**.
 * **Deinstallation:** über **Einstellungen → Apps → Installierte Apps → Milon**. Dabei wird auch der Eintrag *Mit Windows starten* entfernt.
+
+### Voraussetzungen
+
+* **Windows:** Windows 10 Version 1809 oder neuer oder Windows 11, auf einem x64- oder ARM64-PC.
+* **.NET:** nichts zu installieren. Die Installationsprogramme und die Store-Version enthalten die .NET 10-Laufzeit. Nur zum Erstellen aus dem Quellcode wird das .NET 10 SDK benötigt.
+* **Internetverbindung:** für Übersetzungen, Synonyme und Wechselkurse. Der Umrechner funktioniert auch offline, mit den zuletzt heruntergeladenen Kursen.
+* **Optional:** Das Lesen von Text vom Bildschirm (OCR) und Rechtschreibvorschläge nutzen die in Windows integrierte Unterstützung für die Sprachen, die in den Spracheinstellungen von Windows hinzugefügt sind.
 
 ## Verwendung
 
@@ -89,7 +96,7 @@ Die Registerkarte **Konvertieren** funktioniert wie die Umrechner des Windows-Re
 Währung, Volumen, Länge, Gewicht und Masse, Temperatur, Energie, Fläche, Geschwindigkeit, Zeit, Leistung, Daten, Druck und Winkel.
 
 * **Automatische Erkennung:** Wird ein Tastenkürzel auf eine Zahl angewendet, öffnet sich statt des Übersetzers der Konverter.
-  Die Einheit oder Währung neben der Zahl wird erkannt, auf Englisch oder Hebräisch: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` und mehr.
+  Die Einheit oder Währung neben der Zahl wird an ihrem Symbol, Währungscode oder gängigen Namen erkannt: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` und mehr.
   * **Preise** werden in Ihre Heimatwährung umgerechnet, Beträge in der Heimatwährung in USD.
   * **Maßangaben** werden in ihr metrisches bzw. imperiales Gegenstück umgerechnet (km → Meilen, °C → °F, kg → lb …).
   * **Eine reine Zahl** verwendet die zuletzt gewählte Kategorie und die zuletzt gewählten Einheiten – wie im Rechner.
@@ -244,7 +251,7 @@ dotnet build -c Release
 
 * Apps, die als Administrator ausgeführt werden, können nur gelesen werden, wenn Milon ebenfalls als Administrator läuft.
 * Text in Schriften ohne Windows-OCR (Hebräisch, Thai, indische Schriften …) kann in Bildern und reinen Bild-PDFs nicht gelesen werden.
-* Die Einheitenerkennung deckt gängige englische (und einige hebräische) Schreibweisen ab. Für alles, was nicht erkannt wird, verwenden Sie die Dropdown-Listen.
+* Die Einheitenerkennung deckt gängige Symbole, Währungscodes und Schreibweisen von Einheiten ab. Für alles, was nicht erkannt wird, verwenden Sie die Auswahllisten.
 * Sprachpaare ohne Englisch haben keine Wörterbucheinträge (Google stellt keine bereit) und, wenn Google Anfragen begrenzt,
   nur eine Übersetzung von MyMemory.
 * Die Übersetzungen der Benutzeroberfläche (außer Englisch) sind maschinell erstellt; Korrekturen sind willkommen.

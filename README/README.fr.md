@@ -6,7 +6,7 @@
 simple clic, il traduit entre **deux langues quelconques**, affiche un **dictionnaire des synonymes** et **convertit**
 prix et mesures, comme la Calculatrice Windows. Son interface est disponible en 21 langues.
 
-Version actuelle : **2.2** (voir le [CHANGELOG](../CHANGELOG.md)).
+Version actuelle : **2.2.2** (voir le [CHANGELOG](../CHANGELOG.md)).
 
 <img src="../design/snapshots/Bridge-light-translate.png" alt="Fenêtre contextuelle de Milon : « happy » traduit en hébreu, style Pont" width="440">
 
@@ -17,6 +17,13 @@ Téléchargez le dernier **Milon-x.y-x64.msi** depuis la page [Releases](https:/
 * **Ni droits d'administrateur ni .NET requis :** l'installation se fait pour l'utilisateur courant dans `%LocalAppData%\Programs\Milon`, avec un raccourci dans le menu Démarrer.
 * **SmartScreen :** le programme d'installation n'est pas encore signé numériquement. Si Windows SmartScreen affiche un avertissement, choisissez **Informations complémentaires → Exécuter quand même**.
 * **Désinstallation :** passez par **Paramètres → Applications → Applications installées → Milon**. Cela supprime aussi l'entrée *Démarrer avec Windows*.
+
+### Configuration requise
+
+* **Windows :** Windows 10 version 1809 ou ultérieure, ou Windows 11, sur un PC x64 ou ARM64.
+* **.NET :** rien à installer. Les programmes d'installation et la version du Microsoft Store incluent le runtime .NET 10. Seule la compilation à partir des sources nécessite le SDK .NET 10.
+* **Connexion Internet :** pour les traductions, les synonymes et les taux de change. Le convertisseur fonctionne aussi hors connexion, avec les derniers taux téléchargés.
+* **Facultatif :** la lecture du texte à l'écran (OCR) et les suggestions d'orthographe utilisent la prise en charge intégrée de Windows pour les langues ajoutées dans les paramètres de langue de Windows.
 
 ## Utilisation
 
@@ -91,7 +98,7 @@ Devise, Volume, Longueur, Poids et masse, Température, Énergie, Surface, Vites
 et Angle.
 
 * **Détection automatique :** utiliser un raccourci sur un nombre ouvre le convertisseur au lieu du traducteur.
-  L'unité ou la devise accolée au nombre est reconnue, en anglais ou en hébreu : `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` et bien d'autres.
+  L'unité ou la devise accolée au nombre est reconnue par son symbole, son code de devise ou son nom courant : `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` et bien d'autres.
   * Les **prix** sont convertis dans votre devise locale, et de la devise locale vers l'USD.
   * Les **mesures** sont converties dans leur équivalent métrique/impérial (km → miles, °C → °F, kg → lb...).
   * **Un nombre seul** utilise la dernière catégorie et les dernières unités choisies, comme le fait la Calculatrice.
@@ -246,7 +253,7 @@ dotnet build -c Release
 
 * Les applications exécutées en tant qu'administrateur ne peuvent pas être lues, sauf si Milon s'exécute lui aussi en tant qu'administrateur.
 * Le texte dans des écritures sans OCR Windows (hébreu, thaï, écritures indiennes…) ne peut pas être lu dans les images ni dans les PDF composés uniquement d'images.
-* La reconnaissance des unités couvre les graphies anglaises courantes (et certaines graphies hébraïques). Utilisez les listes déroulantes pour tout ce qui n'est pas reconnu.
+* La reconnaissance des unités couvre les symboles courants, les codes de devise et les graphies des unités. Utilisez les listes déroulantes pour tout ce qu'elle ne reconnaît pas.
 * Les paires sans anglais n'ont pas d'entrées de dictionnaire (Google ne les fournit pas) et, lorsque Google limite les
   requêtes, seulement une traduction MyMemory.
 * Les traductions de l'interface autres que l'anglais sont automatiques ; les corrections sont les bienvenues.

@@ -75,6 +75,52 @@ internal static class IconFactory
         File.WriteAllBytes(path, CreateIco(IcoSizes));
     }
 
+    /// <summary>
+    /// The Store package's logos (packaging\build-msix.ps1), with the scale and target-size qualifiers Windows picks
+    /// from: Start, taskbar, Settings → Apps and the Store listing.
+    /// </summary>
+    public static void WriteStoreLogos(string folder)
+    {
+        Directory.CreateDirectory(folder);
+
+        void Save(Bitmap bitmap, string name)
+        {
+            using (bitmap)
+            {
+                bitmap.Save(Path.Combine(folder, name), ImageFormat.Png);
+            }
+        }
+
+        foreach (var scale in new[] { 100, 125, 150, 200, 400 })
+        {
+            int Scaled(int size) => (int)Math.Round(size * scale / 100.0);
+            Save(Render(Scaled(44)), $"Square44x44Logo.scale-{scale}.png");
+            Save(Render(Scaled(150)), $"Square150x150Logo.scale-{scale}.png");
+            Save(Render(Scaled(50)), $"StoreLogo.scale-{scale}.png");
+            Save(RenderWide(Scaled(310), Scaled(150)), $"Wide310x150Logo.scale-{scale}.png");
+        }
+
+        // Taskbar and Start list icons: "unplated" means drawn without a tile plate behind them.
+        foreach (var size in new[] { 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256 })
+        {
+            Save(Render(size), $"Square44x44Logo.targetsize-{size}.png");
+            Save(Render(size), $"Square44x44Logo.targetsize-{size}_altform-unplated.png");
+            Save(Render(size), $"Square44x44Logo.targetsize-{size}_altform-lightunplated.png");
+        }
+    }
+
+    /// <summary>The icon centered on a transparent wide tile.</summary>
+    private static Bitmap RenderWide(int width, int height)
+    {
+        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bitmap);
+        g.Clear(Color.Transparent);
+        var iconSize = (int)Math.Round(height * 0.8);
+        using var icon = Render(iconSize);
+        g.DrawImageUnscaled(icon, (width - iconSize) / 2, (height - iconSize) / 2);
+        return bitmap;
+    }
+
     /// <summary>An .ico file with one PNG-compressed frame per size (supported since Windows Vista).</summary>
     public static byte[] CreateIco(IReadOnlyList<int> sizes)
     {

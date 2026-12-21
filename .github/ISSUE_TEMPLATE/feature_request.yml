@@ -1,0 +1,15 @@
+name: Feature request
+description: An idea to make Milon more useful
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like Milon to do?
+      description: Describe the situation and what would help. Examples of apps, words or languages are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: How do you handle it today?

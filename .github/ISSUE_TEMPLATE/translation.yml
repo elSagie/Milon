@@ -1,0 +1,48 @@
+name: UI translation correction
+description: Fix or review Milon's menus, popup and settings in your language
+labels: [translation]
+body:
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - Arabic (ar)
+        - Bengali (bn)
+        - Chinese, Simplified (zh-CN)
+        - French (fr)
+        - German (de)
+        - Hebrew (he)
+        - Hindi (hi)
+        - Indonesian (id)
+        - Italian (it)
+        - Japanese (ja)
+        - Korean (ko)
+        - Marathi (mr)
+        - Portuguese (pt)
+        - Russian (ru)
+        - Spanish (es)
+        - Tamil (ta)
+        - Telugu (te)
+        - Turkish (tr)
+        - Urdu (ur)
+        - Vietnamese (vi)
+    validations:
+      required: true
+  - type: textarea
+    id: corrections
+    attributes:
+      label: Corrections
+      description: For each string, the English text, the current translation and your suggestion. Keep placeholders like {0}.
+      placeholder: |
+        English: Check for updates…
+        Now: ...
+        Better: ...
+    validations:
+      required: true
+  - type: checkboxes
+    id: native
+    attributes:
+      label: Reviewer
+      options:
+        - label: I'm a native or fluent speaker of this language

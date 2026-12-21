@@ -35,6 +35,11 @@ internal sealed class AppController : IDisposable
     private bool _busy;
     private bool _settingsOpen;
     private bool _disposed;
+    private bool _checkingUpdates;
+    private string? _updateUrl;
+    private string? _updateBalloonTitle;
+    /// <summary>Store package: the startup task's state once read (null until then), so it's only changed on purpose.</summary>
+    private bool? _packagedStartup;
 
     public AppController()
     {
@@ -55,7 +60,11 @@ internal sealed class AppController : IDisposable
 
         // Like Windows Calculator: rates refresh automatically once a day (checked hourly, e.g. after sleep).
         _ratesTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
-        _ratesTimer.Tick += (_, _) => RefreshRatesIfStale();
+        _ratesTimer.Tick += (_, _) =>
+        {
+            RefreshRatesIfStale();
+            CheckForUpdatesIfDue();
+        };
 
         _popup = CreatePopup();
         _mouse.MouseDown += pt => _popup.OnGlobalMouseDown(pt);
@@ -75,6 +84,13 @@ internal sealed class AppController : IDisposable
             if (e.Button == Forms.MouseButtons.Left)
             {
                 ShowPrompt(null);
+            }
+        };
+        _tray.BalloonTipClicked += (_, _) =>
+        {
+            if (_updateUrl != null && _tray.BalloonTipTitle == _updateBalloonTitle)
+            {
+                OpenUrl(_updateUrl);
             }
         };
     }
@@ -98,6 +114,11 @@ internal sealed class AppController : IDisposable
         menu.Items.Add(_pauseItem);
         menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Settings…"), null, (_, _) => OpenSettings()));
         menu.Items.Add(new Forms.ToolStripMenuItem(L.T("How to use"), null, (_, _) => ShowHelp()));
+        if (UpdateChecker.IsAvailable)
+        {
+            menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Check for updates…"), null, async (_, _) => await CheckForUpdatesAsync(manual: true)));
+        }
+
         menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Open data folder"), null, (_, _) => OpenDataFolder()));
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(new Forms.ToolStripMenuItem(L.T("Exit"), null, (_, _) => Exit()));
@@ -143,12 +164,24 @@ internal sealed class AppController : IDisposable
         RefreshRatesIfStale();
         _ratesTimer.Start();
         WarmUpFonts();
+        // Loading the spell checkers takes a moment; do it now rather than during the first lookup without Google.
+        var (my, other) = (_settings.My, _settings.Other);
+        _ = Task.Run(() => WindowsSpellChecker.WarmUp(my, other));
+        if (AppPackage.IsPackaged)
+        {
+            _ = ReadPackagedStartupAsync();
+        }
 
         if (!_settings.FirstRunTipShown)
         {
             _tray.ShowBalloonTip(10000, L.T("Milon is running"), PopupWindow.UsageText(_settings), Forms.ToolTipIcon.Info);
             _settings.FirstRunTipShown = true;
             SaveSettings();
+        }
+        else
+        {
+            // Not on the first run, so the update notice doesn't replace the usage tip.
+            CheckForUpdatesIfDue();
         }
     }
 
@@ -191,14 +224,26 @@ internal sealed class AppController : IDisposable
 
         if (!_settingsOpen)
         {
-            try
+            if (AppPackage.IsPackaged)
             {
-                StartupRegistration.Apply(_settings.StartWithWindows);
+                // The Store package can't use the registry Run key; its startup task is changed only when the setting is.
+                if (_packagedStartup is { } applied && applied != _settings.StartWithWindows)
+                {
+                    _packagedStartup = _settings.StartWithWindows;
+                    _ = ApplyPackagedStartupAsync(_settings.StartWithWindows);
+                }
             }
-            catch (Exception ex)
+            else
             {
-                AppPaths.Log("Updating the startup registration failed.", ex);
-                problems.Add(L.T("Could not update the 'Start with Windows' setting."));
+                try
+                {
+                    StartupRegistration.Apply(_settings.StartWithWindows);
+                }
+                catch (Exception ex)
+                {
+                    AppPaths.Log("Updating the startup registration failed.", ex);
+                    problems.Add(L.T("Could not update the 'Start with Windows' setting."));
+                }
             }
         }
 
@@ -263,6 +308,7 @@ internal sealed class AppController : IDisposable
         _busy = true;
         try
         {
+            _service.WarmUp(); // connects while the selection is being read
             var cursor = CursorPosition();
             var text = await _capture.CaptureSelectionAsync(cursor);
             ShowResult(text, mode, cursor);
@@ -287,6 +333,7 @@ internal sealed class AppController : IDisposable
         _busy = true;
         try
         {
+            _service.WarmUp(); // connects while the word under the pointer is being read
             var text = await _capture.CaptureAtPointAsync(point);
             ShowResult(text, mode, point);
         }
@@ -327,6 +374,127 @@ internal sealed class AppController : IDisposable
         if (!_disposed && _currency.IsStale && !_currency.IsRefreshing)
         {
             _ = _currency.RefreshAsync();
+        }
+    }
+
+    /// <summary>Store package: the startup task can also be switched in Task Manager, so read its state into the setting.</summary>
+    private async Task ReadPackagedStartupAsync()
+    {
+        try
+        {
+            if (await PackagedStartup.IsEnabledAsync() is not { } enabled || _disposed)
+            {
+                return;
+            }
+
+            _packagedStartup = enabled;
+            if (_settings.StartWithWindows != enabled && !_settingsOpen)
+            {
+                _settings.StartWithWindows = enabled;
+                SaveSettings();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Reading the startup task failed.", ex);
+        }
+    }
+
+    private async Task ApplyPackagedStartupAsync(bool enabled)
+    {
+        try
+        {
+            var problem = await PackagedStartup.ApplyAsync(enabled);
+            if (problem != null && !_disposed)
+            {
+                _tray.ShowBalloonTip(10000, "Milon", problem, Forms.ToolTipIcon.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Updating the startup task failed.", ex);
+        }
+    }
+
+    private void CheckForUpdatesIfDue()
+    {
+        if (!_disposed && !_settingsOpen && UpdateChecker.IsDue(_settings, DateTime.UtcNow))
+        {
+            _ = CheckForUpdatesAsync(manual: false);
+        }
+    }
+
+    /// <summary>Asks GitHub for the latest release. Automatic checks announce each new version once, in a tray notice.</summary>
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (_checkingUpdates || _disposed)
+        {
+            return;
+        }
+
+        _checkingUpdates = true;
+        UpdateInfo? latest = null;
+        var failed = false;
+        try
+        {
+            latest = await UpdateChecker.GetLatestAsync(_http);
+            failed = latest == null;
+        }
+        catch (Exception ex)
+        {
+            failed = true;
+            if (manual)
+            {
+                AppPaths.Log("Checking for updates failed.", ex);
+            }
+        }
+        finally
+        {
+            _checkingUpdates = false;
+        }
+
+        // The Settings window works on a copy of the settings; don't let it overwrite what is saved here.
+        if (_disposed || (_settingsOpen && !manual))
+        {
+            return;
+        }
+
+        var newer = latest != null && UpdateChecker.IsNewer(latest.Version, AppInfo.Version);
+        var announce = !manual && newer && latest!.Version != _settings.NotifiedUpdateVersion;
+        if (!failed && !_settingsOpen)
+        {
+            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+            if (newer)
+            {
+                _settings.NotifiedUpdateVersion = latest!.Version;
+            }
+
+            SaveSettings();
+        }
+
+        if (manual)
+        {
+            if (newer)
+            {
+                var answer = MessageBox.Show(L.F("Milon {0} is available (you have {1}). Open the download page?", latest!.Version, AppInfo.Version),
+                    "Milon", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes, L.BoxOptions);
+                if (answer == MessageBoxResult.Yes)
+                {
+                    OpenUrl(latest.Url);
+                }
+            }
+            else
+            {
+                MessageBox.Show(failed ? L.T("Could not check for updates. Check the Internet connection and try again later.")
+                        : L.F("You have the latest version of Milon ({0}).", AppInfo.Version),
+                    "Milon", MessageBoxButton.OK, failed ? MessageBoxImage.Warning : MessageBoxImage.Information, MessageBoxResult.OK, L.BoxOptions);
+            }
+        }
+        else if (announce)
+        {
+            _updateUrl = latest!.Url;
+            _updateBalloonTitle = L.F("Milon {0} is available", latest.Version);
+            _tray.ShowBalloonTip(15000, _updateBalloonTitle, L.T("Click here to open the download page."), Forms.ToolTipIcon.Info);
         }
     }
 
@@ -426,8 +594,25 @@ internal sealed class AppController : IDisposable
             L.T("When Google Translate limits requests, Milon uses your Azure Translator key (if set in Settings), then Wiktionary (freedictionaryapi.com, CC BY-SA) and MyMemory."),
             L.T("Exchange rates: ExchangeRate-API (open.er-api.com), with fawazahmed0/currency-api as a fallback."),
         };
+        if (UpdateChecker.IsAvailable && _settings.CheckForUpdates)
+        {
+            lines = [.. lines, L.T("Once a day Milon asks GitHub whether a new version exists. Turn this off in Settings → Behavior & converter.")];
+        }
+
         MessageBox.Show(string.Join(Environment.NewLine, lines), L.F("Milon {0} – How to use", AppInfo.Version),
             MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK, L.BoxOptions);
+    }
+
+    private static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log($"Could not open {url}", ex);
+        }
     }
 
     internal static void OpenDataFolder()
@@ -457,11 +642,38 @@ internal static class HttpFactory
         var handler = new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            // Lookups come in bursts minutes apart: keep connections (and their TLS sessions) instead of reopening them.
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(10),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(30),
+            // A dead network or blocked host fails fast, so the next source is tried sooner.
+            ConnectTimeout = TimeSpan.FromSeconds(5),
+            // HTTP/2 pings find connections the network dropped while idle, before a lookup has to wait on one.
+            KeepAlivePingDelay = TimeSpan.FromSeconds(60),
+            KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
+            KeepAlivePingPolicy = HttpKeepAlivePingPolicy.Always,
         };
-        var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) };
+        var http = new HttpClient(new PreferHttp2Handler { InnerHandler = handler })
+        {
+            Timeout = TimeSpan.FromSeconds(12),
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Milon/{AppInfo.Version}");
         return http;
+    }
+
+    /// <summary>
+    /// HTTP/2 for every request, including hand-built ones (which default to 1.1): parallel requests to one service
+    /// share a single connection and TLS handshake. Falls back to 1.1 where HTTP/2 isn't available (e.g. some proxies).
+    /// </summary>
+    private sealed class PreferHttp2Handler : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            request.Version = HttpVersion.Version20;
+            request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+            return base.SendAsync(request, ct);
+        }
     }
 }
 

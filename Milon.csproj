@@ -14,7 +14,7 @@
     <RootNamespace>Milon</RootNamespace>
     <StartupObject>Milon.Program</StartupObject>
     <!-- Major.Minor (e.g. 1.3); add a third part only for a hotfix (1.3.1). -->
-    <Version>2.2</Version>
+    <Version>2.2.2</Version>
     <Product>Milon</Product>
     <AssemblyTitle>Milon</AssemblyTitle>
     <Description>On-click translator for any language, thesaurus and unit/currency converter</Description>
@@ -25,6 +25,16 @@
     <!-- DPI awareness is declared in app.manifest on purpose (hook, UI Automation and window placement all use physical pixels). -->
     <!-- WPF0001 (ThemeMode) and WFO5001 (WinForms color mode) are "experimental API" diagnostics for the dark-mode support. -->
     <NoWarn>$(NoWarn);WFAC010;WPF0001;WFO5001</NoWarn>
+  </PropertyGroup>
+
+  <!--
+    Microsoft Store build (packaging\build-msix.ps1 passes -p:MilonStore=true): adds the Windows Runtime APIs for the
+    package's startup task. The MSI build leaves them out, because their projection assembly would add megabytes.
+  -->
+  <PropertyGroup Condition="'$(MilonStore)' == 'true'">
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <DefineConstants>$(DefineConstants);STORE</DefineConstants>
   </PropertyGroup>
 
   <!-- Drawn by IconFactory.cs; build-installer.ps1 recreates it when missing, using Milon's export-icon switch. -->
@@ -40,8 +50,8 @@
 
   <ItemGroup>
     <!-- Keep the installer project and build output out of the app's compilation. -->
-    <Compile Remove="installer\**;publish\**;dist\**" />
-    <None Remove="installer\**;publish\**;dist\**" />
+    <Compile Remove="installer\**;publish\**;dist\**;packaging\**;site\**" />
+    <None Remove="installer\**;publish\**;dist\**;packaging\**;site\**" />
   </ItemGroup>
 
   <ItemGroup>

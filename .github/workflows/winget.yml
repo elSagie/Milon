@@ -1,0 +1,31 @@
+name: winget
+
+# When a release is published, submit its MSIs to the Windows Package Manager community repository.
+# Turned on after the first manifest is merged into microsoft/winget-pkgs (docs/launch-playbook.md): set the repository
+# variable WINGET_PACKAGE_PUBLISHED to true and add the secret WINGET_TOKEN (a classic GitHub token with public_repo).
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag, e.g. v2.2
+        required: true
+
+jobs:
+  winget:
+    if: ${{ vars.WINGET_PACKAGE_PUBLISHED == 'true' && !github.event.release.prerelease }}
+    runs-on: windows-latest
+    steps:
+      - name: Submit the new version
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $base = "https://github.com/${{ github.repository }}/releases/download/$env:TAG"
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          .\wingetcreate.exe update EliSagie.Milon --version $version `
+            --urls "$base/Milon-$version-x64.msi|x64" "$base/Milon-$version-arm64.msi|arm64" `
+            --submit --token $env:WINGET_TOKEN

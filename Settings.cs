@@ -86,6 +86,11 @@ public sealed class AppSettings
     public bool RestoreClipboard { get; set; } = true;
     public bool CloseWhenClickingOutside { get; set; } = true;
     public bool StartWithWindows { get; set; }
+    /// <summary>Once a day, ask GitHub whether a newer release exists (notify only; not used by the Store package).</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime? LastUpdateCheckUtc { get; set; }
+    /// <summary>The newest version the user was already told about, so each release is announced once.</summary>
+    public string NotifiedUpdateVersion { get; set; } = "";
     /// <summary>"System" follows the Windows app mode; "Light" or "Dark" force a theme.</summary>
     public string Theme { get; set; } = "System";
     /// <summary>"Bridge" (default), "Dictionary" or "Ticket".</summary>
@@ -206,6 +211,7 @@ public sealed class SettingsStore
             settings.AzureTranslatorKeyEncrypted ??= "";
             settings.AzureTranslatorRegion ??= "";
             settings.MyMemoryEmail ??= "";
+            settings.NotifiedUpdateVersion ??= "";
             settings.MyLanguage = settings.My.Code;
             settings.OtherLanguage = settings.Other.Code;
             settings.UiLanguage ??= "en";
@@ -217,19 +223,34 @@ public sealed class SettingsStore
 
 public static class AppPaths
 {
-    public static string DataFolder { get; } =
+    /// <summary>
+    /// %APPDATA%\Milon, or for the Store package its own LocalState folder: a real path that Explorer can open
+    /// (unlike AppData writes, which Windows redirects for packaged apps) and that Windows removes on uninstall.
+    /// </summary>
+    public static string DataFolder { get; } = AppPackage.FamilyName is { } family
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", family, "LocalState")
+        : UnpackagedDataFolder;
+
+    private static string UnpackagedDataFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Milon");
 
     // The app was called "Instant Translator" before it was renamed to Milon.
     private static string LegacyDataFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InstantTranslator");
 
-    /// <summary>One-time copy of settings and cached exchange rates from the pre-rename data folder.</summary>
+    /// <summary>
+    /// One-time copy of settings and cached exchange rates into a new data folder: from the pre-rename folder, and for
+    /// the Store package also from an earlier MSI install.
+    /// </summary>
     public static void MigrateLegacyData()
     {
         try
         {
-            if (Directory.Exists(DataFolder) || !Directory.Exists(LegacyDataFolder))
+            var sources = AppPackage.IsPackaged ? new[] { UnpackagedDataFolder, LegacyDataFolder } : new[] { LegacyDataFolder };
+            var source = sources.FirstOrDefault(Directory.Exists);
+            // Windows creates the package's LocalState folder on install, so for the Store package look for settings.
+            var migrated = AppPackage.IsPackaged ? File.Exists(Path.Combine(DataFolder, "settings.json")) : Directory.Exists(DataFolder);
+            if (source == null || migrated)
             {
                 return;
             }
@@ -237,16 +258,16 @@ public static class AppPaths
             Directory.CreateDirectory(DataFolder);
             foreach (var name in new[] { "settings.json", "rates.json" })
             {
-                var source = Path.Combine(LegacyDataFolder, name);
-                if (File.Exists(source))
+                var file = Path.Combine(source, name);
+                if (File.Exists(file))
                 {
-                    File.Copy(source, Path.Combine(DataFolder, name), overwrite: false);
+                    File.Copy(file, Path.Combine(DataFolder, name), overwrite: false);
                 }
             }
         }
         catch (Exception ex)
         {
-            Log("Copying settings from the old InstantTranslator folder failed.", ex);
+            Log("Copying settings from an earlier installation failed.", ex);
         }
     }
 

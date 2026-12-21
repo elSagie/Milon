@@ -6,7 +6,7 @@
 clic tra **due lingue qualsiasi**, mostra un **dizionario dei sinonimi** e **converte** prezzi e misure come la
 Calcolatrice di Windows. La sua interfaccia è disponibile in 21 lingue.
 
-Versione attuale: **2.2** (vedi il [CHANGELOG](../CHANGELOG.md)).
+Versione attuale: **2.2.2** (vedi il [CHANGELOG](../CHANGELOG.md)).
 
 <img src="../design/snapshots/Bridge-light-translate.png" alt="Popup di Milon: 'happy' tradotto in ebraico, stile Ponte" width="440">
 
@@ -17,6 +17,13 @@ Scarica l'ultimo **Milon-x.y-x64.msi** dalla pagina [Releases](https://github.co
 * **Non servono privilegi di amministratore né .NET:** si installa per l'utente corrente in `%LocalAppData%\Programs\Milon`, con un collegamento nel menu Start.
 * **SmartScreen:** il programma di installazione non è ancora firmato digitalmente. Se Windows SmartScreen mostra un avviso, scegli **Ulteriori informazioni → Esegui comunque**.
 * **Disinstallazione:** usa **Impostazioni → App → App installate → Milon**. In questo modo viene rimossa anche la voce *Avvia con Windows*.
+
+### Requisiti
+
+* **Windows:** Windows 10 versione 1809 o successiva, oppure Windows 11, su un PC x64 o ARM64.
+* **.NET:** niente da installare. I programmi di installazione e la versione del Microsoft Store includono il runtime .NET 10. Solo per compilare dal codice sorgente serve il .NET 10 SDK.
+* **Connessione a Internet:** per le traduzioni, i sinonimi e i tassi di cambio. Il convertitore funziona anche offline, con gli ultimi tassi scaricati.
+* **Facoltativo:** la lettura del testo dallo schermo (OCR) e i suggerimenti ortografici usano il supporto integrato di Windows per le lingue aggiunte nelle impostazioni della lingua di Windows.
 
 ## Utilizzo
 
@@ -89,7 +96,7 @@ La scheda **Convertire** funziona come i convertitori della Calcolatrice di Wind
 valuta, volume, lunghezza, peso e massa, temperatura, energia, area, velocità, tempo, potenza, dati, pressione e angolo.
 
 * **Rilevamento automatico:** usando una scorciatoia su un numero si apre il convertitore anziché il traduttore.
-  L'unità o la valuta accanto al numero viene riconosciuta, in inglese o in ebraico: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` e altre ancora.
+  L'unità o la valuta accanto al numero viene riconosciuta dal simbolo, dal codice valuta o dal nome comune: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` e altre ancora.
   * I **prezzi** vengono convertiti nella tua valuta nazionale, e dalla valuta nazionale in USD.
   * Le **misure** vengono convertite nell'equivalente metrico/imperiale (km → miglia, °C → °F, kg → lb...).
   * **Un numero da solo** usa l'ultima categoria e le ultime unità che hai scelto, come fa la Calcolatrice.
@@ -243,7 +250,7 @@ dotnet build -c Release
 
 * Le app eseguite come amministratore non possono essere lette a meno che anche Milon non venga eseguito come amministratore.
 * Il testo nelle scritture senza OCR di Windows (ebraico, thai, scritture indiane…) non può essere letto all'interno di immagini e PDF composti solo da immagini.
-* Il riconoscimento delle unità copre le grafie inglesi più comuni (e alcune ebraiche). Usa gli elenchi a discesa per tutto ciò che non viene riconosciuto.
+* Il riconoscimento delle unità copre i simboli comuni, i codici valuta e le grafie delle unità. Per tutto ciò che non viene riconosciuto, usa gli elenchi a discesa.
 * Le coppie senza inglese non hanno voci di dizionario (Google non le fornisce) e, quando Google limita le richieste,
   ottengono solo una traduzione di MyMemory.
 * Le traduzioni dell'interfaccia diverse dall'inglese sono automatiche; le correzioni sono benvenute.

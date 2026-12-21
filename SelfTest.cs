@@ -550,6 +550,28 @@ internal static class SelfTest
             Check("OCR: real English with numbers, addresses and brackets is accepted", mixed.Count == 0, string.Join(" | ", mixed));
         });
 
+        Try("update check", () =>
+        {
+            var release = UpdateChecker.Parse("""{"tag_name":"v2.3","html_url":"https://github.com/elSagie/Milon/releases/tag/v2.3","draft":false,"prerelease":false}""");
+            Check("parse latest release", release == new UpdateInfo("2.3", "https://github.com/elSagie/Milon/releases/tag/v2.3"), release?.ToString());
+            Check("pre-releases and drafts are ignored", UpdateChecker.Parse("""{"tag_name":"v9.0","prerelease":true}""") == null
+                && UpdateChecker.Parse("""{"tag_name":"v9.0","draft":true}""") == null);
+            Check("odd tags are ignored", UpdateChecker.Parse("""{"tag_name":"nightly"}""") == null);
+            Check("only GitHub links are opened", UpdateChecker.Parse("""{"tag_name":"2.3.1","html_url":"https://example.com/x"}""")
+                == new UpdateInfo("2.3.1", UpdateChecker.ReleasesPage));
+            Check("version comparison", UpdateChecker.IsNewer("2.10", "2.9") && UpdateChecker.IsNewer("v2.2.1", "2.2")
+                && !UpdateChecker.IsNewer("2.2", "2.2.0") && !UpdateChecker.IsNewer("2.1", "2.2") && !UpdateChecker.IsNewer("x", "2.2"));
+            var now = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
+            Check("checked at most once a day", UpdateChecker.IsDue(new AppSettings(), now)
+                && !UpdateChecker.IsDue(new AppSettings { LastUpdateCheckUtc = now.AddHours(-23) }, now)
+                && UpdateChecker.IsDue(new AppSettings { LastUpdateCheckUtc = now.AddHours(-25) }, now)
+                && !UpdateChecker.IsDue(new AppSettings { CheckForUpdates = false }, now));
+            var back = SettingsStore.Deserialize(SettingsStore.Serialize(new AppSettings { CheckForUpdates = false, LastUpdateCheckUtc = now, NotifiedUpdateVersion = "2.3" }))!;
+            Check("update settings round-trip", !back.CheckForUpdates && back.LastUpdateCheckUtc == now && back.NotifiedUpdateVersion == "2.3");
+            Check("old settings check for updates", SettingsStore.Deserialize("""{"TranslateHotkey":"Ctrl+F10"}""")!.CheckForUpdates);
+            Check("unpackaged build", !AppPackage.IsPackaged && UpdateChecker.IsAvailable);
+        });
+
         Try("language settings", () =>
         {
             var legacy = SettingsStore.Deserialize("""{"TranslateHotkey":"Ctrl+F10"}""")!;
@@ -594,6 +616,14 @@ internal static class SelfTest
                 && g.Definitions[0].Entries[0].Example == "Melissa came in looking happy and excited");
             Check("multi-sentence", GoogleTranslateClient.Parse("""{"sentences":[{"trans":"Hello. "},{"trans":"How are you?"}]}""").Translation == "Hello. How are you?");
             Check("empty object", GoogleTranslateClient.Parse("{}").Translation == "");
+            var misspelled = GoogleTranslateClient.Parse("""
+                {"sentences":[{"trans":"תחבורה","orig":"transportassion"},{"translit":"tachbora"}],"src":"en",
+                 "spell":{"spell_html_res":"<b><i>transportation</i></b>","spell_res":"transportation","correction_type":[1]}}
+                """);
+            Check("spelling suggestion", misspelled.SpellingSuggestion == "transportation" && misspelled.Translation == "תחבורה",
+                misspelled.SpellingSuggestion);
+            Check("no spelling suggestion for a correct word",
+                GoogleTranslateClient.Parse("""{"sentences":[{"trans":"הֶכֵּרוּת"}],"spell":{}}""").SpellingSuggestion == null);
             Check("URL uses iw for Hebrew", GoogleTranslateClient.BuildUrl("שלום", Lang.Hebrew, Lang.English).Contains("sl=iw&tl=en"));
         });
 
@@ -851,6 +881,146 @@ internal static class SelfTest
             }
 
             Check("clear error when every source fails", error != null && error.Contains("backup sources"), error);
+        });
+
+        Try("spelling when Google doesn't answer", () =>
+        {
+            using var handler = new FakeHandler(request =>
+            {
+                var url = request.RequestUri!.AbsoluteUri;
+                return url.Contains("translate.googleapis.com") ? (System.Net.HttpStatusCode.TooManyRequests, "")
+                    : url.Contains("/translate?") ? (System.Net.HttpStatusCode.OK, """[{"translations":[{"text":"אקווינטנס","to":"he"}]}]""")
+                    : (System.Net.HttpStatusCode.OK, "[]");
+            });
+            using var fakeHttp = new System.Net.Http.HttpClient(handler);
+            var settings = new AppSettings { AzureTranslatorKey = "key", AzureTranslatorRegion = "westeurope" };
+            SpellSuggestion? Fake(string text, Lang lang) => text switch
+            {
+                "teh" => new SpellSuggestion("the", Confident: true),
+                "aquientance" => new SpellSuggestion("acquaintance", Confident: false),
+                _ => null,
+            };
+            var service = new TranslationService(fakeHttp, () => settings, spellCheck: Fake);
+
+            var sure = service.LookupAsync("teh", LookupMode.Translate, CancellationToken.None).GetAwaiter().GetResult();
+            Check("Azure + near-certain fix: no translation, only the suggestion", sure.Sources.Contains(SourceNames.Azure)
+                && sure.Translation == "" && sure.SpellingSuggestion == "the", $"\"{sure.Translation}\" / {sure.SpellingSuggestion}");
+            var unsure = service.LookupAsync("aquientance", LookupMode.Translate, CancellationToken.None).GetAwaiter().GetResult();
+            Check("Azure + possible fix: translation kept, with the suggestion", unsure.Translation == "אקווינטנס"
+                && unsure.SpellingSuggestion == "acquaintance", $"\"{unsure.Translation}\" / {unsure.SpellingSuggestion}");
+        });
+
+        Try("snappy lookups", () =>
+        {
+            const string azureHappy = """[{"translations":[{"text":"שמח","to":"he"}]}]""";
+            var azureKey = new AppSettings { AzureTranslatorKey = "key", AzureTranslatorRegion = "westeurope" };
+            (System.Net.HttpStatusCode, string) Answer(System.Net.Http.HttpRequestMessage request, System.Net.HttpStatusCode google)
+            {
+                var url = request.RequestUri!.AbsoluteUri;
+                return url.Contains("translate.googleapis.com") ? (google, google == System.Net.HttpStatusCode.OK ? SampleGoogleJson : "")
+                    : url.Contains("/translate?") ? (System.Net.HttpStatusCode.OK, azureHappy)
+                    : url.Contains("/entries/en/happy") ? (System.Net.HttpStatusCode.OK, SampleWiktionaryEnglishJson)
+                    : (System.Net.HttpStatusCode.OK, "[]");
+            }
+
+            FirstResult Lookup(TranslationService service, string word)
+            {
+                var first = new FirstResult();
+                first.Final = service.LookupAsync(word, LookupMode.Translate, CancellationToken.None, progress: first).GetAwaiter().GetResult();
+                first.TotalMs = first.Watch.ElapsedMilliseconds;
+                return first;
+            }
+
+            // Slow synonyms (Datamuse 1 s) don't hold back the translation.
+            using (var slowExtras = new FakeHandler(r => Answer(r, System.Net.HttpStatusCode.OK),
+                r => r.RequestUri!.Host.Contains("datamuse") ? TimeSpan.FromSeconds(1) : TimeSpan.Zero))
+            using (var http = new System.Net.Http.HttpClient(slowExtras))
+            {
+                var r = Lookup(new TranslationService(http, () => new AppSettings()), "happy");
+                Check("translation shown before the synonyms arrive", r.Value is { ExtrasPending: true, Translation: "שמח" }
+                    && r.FirstMs < 500 && r.TotalMs >= 900 && r.Final is { ExtrasPending: false }, $"shown {r.FirstMs} ms, complete {r.TotalMs} ms");
+            }
+
+            // Azure 0.3 s and Wiktionary 0.8 s run side by side, not one after the other.
+            using (var slowSources = new FakeHandler(r => Answer(r, System.Net.HttpStatusCode.OK),
+                r => r.RequestUri!.Host.Contains("microsofttranslator") ? TimeSpan.FromMilliseconds(300)
+                    : r.RequestUri!.Host.Contains("freedictionaryapi") ? TimeSpan.FromMilliseconds(800) : TimeSpan.Zero))
+            using (var http = new System.Net.Http.HttpClient(slowSources))
+            {
+                var azureFirst = azureKey.Clone();
+                azureFirst.TranslationProvider = TranslationProviders.Azure;
+                var r = Lookup(new TranslationService(http, () => azureFirst, spellCheck: (_, _) => null), "happy");
+                Check("Azure: translation shown without waiting for Wiktionary", r.FirstMs is > 250 and < 600, $"{r.FirstMs} ms");
+                Check("Azure: Wiktionary asked at the same time", r.TotalMs < 1050 && r.Final!.Definitions.Count == 1
+                    && r.Final.Sources.Contains(SourceNames.Wiktionary), $"complete {r.TotalMs} ms, {r.Final!.Definitions.Count} definition group(s)");
+            }
+
+            // Google hangs (5 s): Azure is asked after the hedge delay instead of waiting for Google's timeout.
+            using (var hanging = new FakeHandler(r => Answer(r, System.Net.HttpStatusCode.OK),
+                r => r.RequestUri!.Host.Contains("googleapis") ? TimeSpan.FromSeconds(5) : TimeSpan.Zero))
+            using (var http = new System.Net.Http.HttpClient(hanging))
+            {
+                var service = new TranslationService(http, () => azureKey, spellCheck: (_, _) => null) { HedgeDelay = TimeSpan.FromMilliseconds(300) };
+                var r = Lookup(service, "happy");
+                Check("slow Google: Azure answers after the hedge delay", r.FirstMs < 1000 && r.Value!.Sources.Contains(SourceNames.Azure),
+                    $"{r.FirstMs} ms via {string.Join(", ", r.Value?.Sources ?? new())}");
+            }
+
+            // Google refused before: once its cool-down ends it's asked again, but Azure at the same time.
+            var googleCalls = 0;
+            using (var refusing = new FakeHandler(r => Answer(r, System.Net.HttpStatusCode.TooManyRequests),
+                r =>
+                {
+                    if (!r.RequestUri!.Host.Contains("googleapis"))
+                    {
+                        return TimeSpan.FromMilliseconds(50);
+                    }
+
+                    Interlocked.Increment(ref googleCalls);
+                    return TimeSpan.FromMilliseconds(400);
+                }))
+            using (var http = new System.Net.Http.HttpClient(refusing))
+            {
+                var service = new TranslationService(http, () => azureKey, spellCheck: (_, _) => null);
+                Lookup(service, "happy");
+                service.EndGoogleCooldown();
+                var calls = googleCalls;
+                var r = Lookup(service, "table");
+                Check("Google refusing: Azure asked at once, not after Google's refusal", r.Value != null && r.FirstMs < 300 && googleCalls > calls,
+                    $"{r.FirstMs} ms, Google asked {googleCalls - calls} more time(s)");
+            }
+
+            using (var counting = new FakeHandler(_ => (System.Net.HttpStatusCode.NotFound, "")))
+            using (var http = new System.Net.Http.HttpClient(counting))
+            {
+                var service = new TranslationService(http, () => azureKey);
+                var warmed = service.WarmUp();
+                var again = service.WarmUp();
+                Check("warm-up: Google, Azure and Datamuse, then not again for a while", warmed == 3 && again == 0, $"{warmed}, then {again}");
+            }
+        });
+
+        Try("Windows spell checker", () =>
+        {
+            Check("edit distance", TextUtil.EditDistance("teh", "the") == 1 && TextUtil.EditDistance("aquientance", "acquaintance") == 3
+                && TextUtil.EditDistance("transportassion", "transpiration") == 4);
+            Check("language tags", WindowsSpellChecker.TagFor(Lang.English, ["en-GB", "en-US"]) == "en-US"
+                && WindowsSpellChecker.TagFor(Lang.Hebrew, ["he-IL"]) == "he-IL" && WindowsSpellChecker.TagFor(Lang.Hebrew, ["en-US"]) == null);
+            var languages = WindowsSpellChecker.SupportedLanguages;
+            Write($"INFO  Windows spell checking languages: {(languages.Count == 0 ? "none" : string.Join(", ", languages))}");
+            if (WindowsSpellChecker.TagFor(Lang.English, languages) == null)
+            {
+                Write("INFO  no English spell checker in Windows; skipping its checks");
+                return;
+            }
+
+            // On a thread-pool thread, as in TranslationService.
+            SpellSuggestion? Run(string text) => Task.Run(() => WindowsSpellChecker.Check(text, Lang.English)).GetAwaiter().GetResult();
+            Check("correct word", Run("acquaintance") == null);
+            Check("one typo: near-certain", Run("missspelled") is { Corrected: "misspelled", Confident: true }, Run("missspelled")?.ToString());
+            Check("swapped letters: near-certain", Run("teh cat") is { Corrected: "the cat", Confident: true }, Run("teh cat")?.ToString());
+            Check("three typos: only a suggestion", Run("aquientance") is { Corrected: "acquaintance", Confident: false }, Run("aquientance")?.ToString());
+            Check("far-off guess isn't offered", Run("transportassion") == null, Run("transportassion")?.ToString());
         });
 
         Try("pairs without English", () =>
@@ -1161,9 +1331,11 @@ internal static class SelfTest
                     var target = string.Join("; ", r.TargetSynonyms.Select(g => string.Join(", ", g.Words.Take(6))));
                     Check($"online {mode} '{text}'", ok(r),
                         $"{r.Source}->{r.Target} \"{r.Translation}\" | dict groups {r.Dictionary.Count} | syn [{synonyms}]"
+                        + (r.SpellingSuggestion == null ? "" : $" | did you mean '{r.SpellingSuggestion}'")
                         + (r.TargetSynonymsFor == null ? "" : $" | syn of '{r.TargetSynonymsFor}' [{target}]")
                         + (r.Antonyms.Count == 0 ? "" : $" | ant [{string.Join(", ", r.Antonyms.Take(5))}]")
-                        + (r.Notes.Count == 0 ? "" : $" | notes: {string.Join(" ", r.Notes)}"));
+                        + (r.Notes.Count == 0 ? "" : $" | notes: {string.Join(" ", r.Notes)}")
+                        + $" | via {string.Join(", ", r.Sources)}");
                 });
             }
 
@@ -1172,6 +1344,13 @@ internal static class SelfTest
             Online("Good morning, how are you today?", LookupMode.Translate, r => r.Translation.Any(TextUtil.IsHebrewLetter));
             Online("happy", LookupMode.Thesaurus, r => r.SourceSynonyms.Count > 0);
             Online("שמח", LookupMode.Thesaurus, r => r.SourceSynonyms.Count > 0);
+            // Google's own correction when it answers; Windows' spell checker when it's limiting requests.
+            Online("aquientance", LookupMode.Translate, r => r.SpellingSuggestion == "acquaintance"
+                && (!r.Sources.Contains(SourceNames.Google) || r.Translation.Length == 0));
+            Online("transportassion", LookupMode.Translate, r => r.Sources.Contains(SourceNames.Google)
+                ? r.SpellingSuggestion == "transportation" && r.Translation.Length == 0 && r.TargetSynonymsFor == null && r.SourceSynonyms.Count == 0
+                : r.SpellingSuggestion != "transpiration");
+            Online("acquaintance", LookupMode.Translate, r => r.SpellingSuggestion == null && r.Translation.Length > 0);
 
             Write("--- online checks (other languages) ---");
             void Pair(string my, string other, string text, Func<LookupResult, bool> ok)
@@ -1216,6 +1395,12 @@ internal static class SelfTest
                 var text = new MyMemoryClient(http).TranslateAsync("good morning", Lang.English, Lang.Hebrew, null, cts.Token).GetAwaiter().GetResult();
                 Check("MyMemory English → Hebrew", text.Any(TextUtil.IsHebrewLetter), text);
             });
+            Try("online update check", () =>
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                var latest = UpdateChecker.GetLatestAsync(http, cts.Token).GetAwaiter().GetResult();
+                Check("GitHub latest release", latest != null && UpdateChecker.TryParseVersion(latest.Version, out _), latest?.ToString());
+            });
         }
 
         Write(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
@@ -1233,24 +1418,56 @@ internal static class SelfTest
         return failures == 0 ? 0 : 1;
     }
 
+    /// <summary>Records the first (translation-only) result of a lookup and when it arrived.</summary>
+    private sealed class FirstResult : IProgress<LookupResult>
+    {
+        public System.Diagnostics.Stopwatch Watch { get; } = System.Diagnostics.Stopwatch.StartNew();
+
+        public LookupResult? Value { get; private set; }
+
+        public long FirstMs { get; private set; } = -1;
+
+        public LookupResult? Final { get; set; }
+
+        public long TotalMs { get; set; }
+
+        public void Report(LookupResult value)
+        {
+            if (Value == null)
+            {
+                Value = value;
+                FirstMs = Watch.ElapsedMilliseconds;
+            }
+        }
+    }
+
     /// <summary>Answers HTTP requests without the network, for testing the fallback chain.</summary>
     private sealed class FakeHandler : System.Net.Http.HttpMessageHandler
     {
         private readonly Func<System.Net.Http.HttpRequestMessage, (System.Net.HttpStatusCode Status, string Body)> _respond;
+        private readonly Func<System.Net.Http.HttpRequestMessage, TimeSpan>? _delay;
 
-        public FakeHandler(Func<System.Net.Http.HttpRequestMessage, (System.Net.HttpStatusCode Status, string Body)> respond)
+        /// <param name="delay">How long each answer takes (none by default), to test timing.</param>
+        public FakeHandler(Func<System.Net.Http.HttpRequestMessage, (System.Net.HttpStatusCode Status, string Body)> respond,
+            Func<System.Net.Http.HttpRequestMessage, TimeSpan>? delay = null)
         {
             _respond = respond;
+            _delay = delay;
         }
 
-        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (_delay?.Invoke(request) is { } wait && wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+            }
+
             var (status, body) = _respond(request);
-            return Task.FromResult(new System.Net.Http.HttpResponseMessage(status)
+            return new System.Net.Http.HttpResponseMessage(status)
             {
                 Content = new System.Net.Http.StringContent(body, Encoding.UTF8, "application/json"),
                 RequestMessage = request,
-            });
+            };
         }
     }
 }

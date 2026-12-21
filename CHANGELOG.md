@@ -1,5 +1,48 @@
 # Changelog
 
+## 2.2.2
+
+Faster lookups, "Did you mean" for misspelled words, and new ways to install Milon with a notice when a new
+version is out.
+
+* **Update notices:** the MSI version checks GitHub once a day and shows a tray notice when a newer release exists;
+  click it to open the download page. Each version is announced once. **Check for updates…** in the tray menu checks
+  now, and **Settings → Behavior & converter** can turn the daily check off. Nothing is downloaded automatically.
+* **Windows on ARM:** a native ARM64 installer (`Milon-2.2.2-arm64.msi`) next to the x64 one.
+* **Microsoft Store package:** `packaging\build-msix.ps1` builds the Store version. It starts with Windows through the
+  package's startup task (also shown in Task Manager → Startup apps), is updated by the Store, and keeps its data in
+  the package's own folder, copying settings from an earlier MSI install on first start.
+* **winget:** `packaging\New-WingetManifest.ps1` writes the Windows Package Manager manifest (`EliSagie.Milon`), and
+  publishing a release submits new versions automatically.
+* **Release workflow:** pushing a version tag builds both MSIs and the Store bundle, signs the MSIs through SignPath
+  once that is set up, and creates a draft release with SHA256 checksums.
+* **Privacy policy** ([PRIVACY.md](PRIVACY.md)), also summarized on the installer's license page.
+* **Website** (`site\`, GitHub Pages), contributor guide, security policy and issue forms, including one for
+  correcting UI translations.
+* **"Did you mean":** when Google Translate thinks a word or short phrase is misspelled (e.g. `transportassion`),
+  Milon doesn't guess a translation: the translation box stays empty and the popup says
+  **No dictionary entries for this text. Did you mean: *transportation***. Click the suggestion to look it up
+  (**Back** returns to the original word). Longer text is still translated, with the suggestion under it.
+  When Google is limiting requests and Azure Translator or a backup source answers, Windows' built-in spell checker
+  (on this PC, nothing is sent) suggests the spelling instead, for the languages Windows has spell checking installed
+  for. A single typo per word (`missspelled`, `teh`) is treated as certain and the box stays empty; a less certain
+  guess keeps the translation and shows "Did you mean" under it; a far-off guess isn't shown.
+* **Faster lookups**, especially when Azure Translator answers (Google limiting requests, or Azure chosen in Settings):
+  * The popup shows the translation as soon as it arrives (typically 0.1–0.3 s); synonyms and definitions fill in
+    a moment later, with "Loading synonyms…" in the meantime.
+  * Wiktionary (definitions for Azure lookups, the slowest source) is asked at the same time as Azure, not after it.
+  * When the shortcut is pressed, Milon opens connections to the services it's about to use while it reads the word,
+    with tiny requests that need no key and count against no quota. Connections use HTTP/2 and stay open for
+    10 minutes.
+  * With an Azure key, Milon no longer waits for Google when it's slow (Azure is asked too after 1.2 s) or recently
+    refused requests (both are asked at once, and the first answer is shown).
+  * `Milon.exe --benchmark` times lookups with your settings: the warm average for an English word went from about
+    0.7 s to under 0.2 s until the translation is shown.
+* **README:** a **Requirements** section in all 21 languages (Windows 10 version 1809 or later, or Windows 11, x64 or
+  ARM64; no .NET to install, since the installers include the .NET 10 runtime; an Internet connection), and the unit
+  and currency detection is described without tying it to particular languages.
+* The privacy policy now also covers OCR screen reading and on-device spell checking.
+
 ## 2.2
 
 * **Better word detection:** Ctrl+RightClick (and the keyboard shortcut) now finds words it used to miss:
@@ -27,6 +70,7 @@
   copies them (no settings values or keys) for a bug report; **Open data folder** opens the settings, cache and log folder.
 * Normal lookups are as fast as before: the extra steps run only when a word isn't found. The installer is about 6 MB
   larger (Windows OCR access).
+
 ## 2.1
 
 * **Converter rates in both directions:** each half of the frame shows its own rate, `1 USD = 3.3244 ILS` under the

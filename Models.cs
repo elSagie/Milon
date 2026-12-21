@@ -41,6 +41,8 @@ public sealed class ProviderLookup
     /// <summary>Romanization of the source text (e.g. Hebrew input).</summary>
     public string? SourceTransliteration { get; init; }
     public string? DetectedSource { get; init; }
+    /// <summary>The source's spelling correction of the text (Google's "Did you mean"), if it suggested one.</summary>
+    public string? SpellingSuggestion { get; init; }
     public IReadOnlyList<DictionaryGroup> Dictionary { get; init; } = Array.Empty<DictionaryGroup>();
     public IReadOnlyList<WordGroup> Synsets { get; init; } = Array.Empty<WordGroup>();
     public IReadOnlyList<DefinitionGroup> Definitions { get; init; } = Array.Empty<DefinitionGroup>();
@@ -55,12 +57,14 @@ public sealed class LookupResult
     public Lang Source { get; init; } = Lang.English;
     public Lang Target { get; init; } = Lang.Hebrew;
     public string Translation { get; init; } = "";
+    /// <summary>Correctly spelled form of <see cref="Query"/> ("Did you mean"), when it looks misspelled.</summary>
+    public string? SpellingSuggestion { get; init; }
     /// <summary>Romanization of the looked-up text (only for non-Latin scripts).</summary>
     public string? SourceTransliteration { get; init; }
     /// <summary>Romanization of the translation (only for non-Latin scripts).</summary>
     public string? TargetTransliteration { get; init; }
     public IReadOnlyList<DictionaryGroup> Dictionary { get; init; } = Array.Empty<DictionaryGroup>();
-    public IReadOnlyList<DefinitionGroup> Definitions { get; init; } = Array.Empty<DefinitionGroup>();
+    public IReadOnlyList<DefinitionGroup> Definitions { get; set; } = Array.Empty<DefinitionGroup>();
     public IReadOnlyList<WordGroup> SourceSynonyms { get; set; } = Array.Empty<WordGroup>();
     public string? TargetSynonymsFor { get; set; }
     public IReadOnlyList<WordGroup> TargetSynonyms { get; set; } = Array.Empty<WordGroup>();
@@ -71,6 +75,44 @@ public sealed class LookupResult
     public List<string> Sources { get; } = new();
     /// <summary>Wiktionary page to credit when Wiktionary data is shown.</summary>
     public string? WiktionaryUrl { get; set; }
+    /// <summary>The translation is ready; synonyms and definitions are still loading.</summary>
+    public bool ExtrasPending { get; init; }
+
+    /// <summary>A copy to show while the lookup goes on (the original keeps changing on other threads).</summary>
+    public LookupResult Snapshot(bool extrasPending)
+    {
+        var copy = new LookupResult
+        {
+            Mode = Mode,
+            Query = Query,
+            Source = Source,
+            Target = Target,
+            Translation = Translation,
+            SpellingSuggestion = SpellingSuggestion,
+            SourceTransliteration = SourceTransliteration,
+            TargetTransliteration = TargetTransliteration,
+            Dictionary = Dictionary,
+            Definitions = Definitions,
+            SourceSynonyms = SourceSynonyms,
+            TargetSynonymsFor = TargetSynonymsFor,
+            TargetSynonyms = TargetSynonyms,
+            Antonyms = Antonyms,
+            IsShortText = IsShortText,
+            WiktionaryUrl = WiktionaryUrl,
+            ExtrasPending = extrasPending,
+        };
+        lock (Notes)
+        {
+            copy.Notes.AddRange(Notes);
+        }
+
+        lock (Sources)
+        {
+            copy.Sources.AddRange(Sources);
+        }
+
+        return copy;
+    }
 }
 
 public class TranslationException : Exception

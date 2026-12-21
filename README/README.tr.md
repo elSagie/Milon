@@ -6,7 +6,7 @@
 arasında çeviri yapar, bir **eş anlamlılar sözlüğü** gösterir ve fiyatları ve ölçüleri Windows Hesap Makinesi gibi
 **dönüştürür**. Arayüzü 21 dilde kullanılabilir.
 
-Geçerli sürüm: **2.2** (bkz. [CHANGELOG](../CHANGELOG.md)).
+Geçerli sürüm: **2.2.2** (bkz. [CHANGELOG](../CHANGELOG.md)).
 
 <img src="../design/snapshots/Bridge-light-translate.png" alt="Milon açılır penceresi: 'happy' kelimesinin İbraniceye çevirisi, Köprü stili" width="440">
 
@@ -17,6 +17,13 @@ En son **Milon-x.y-x64.msi** dosyasını [Sürümler](https://github.com/elSagie
 * **Yönetici yetkisi veya .NET gerekmez:** geçerli kullanıcı için `%LocalAppData%\Programs\Milon` klasörüne, bir Başlat menüsü kısayoluyla birlikte kurulur.
 * **SmartScreen:** yükleyici henüz kod imzalı değildir. Windows SmartScreen uyarı verirse **Ek bilgi → Yine de çalıştır** seçeneğini belirleyin.
 * **Kaldırma:** **Ayarlar → Uygulamalar → Yüklü uygulamalar → Milon** yolunu kullanın. Bu işlem *Windows ile başlat* kaydını da kaldırır.
+
+### Gereksinimler
+
+* **Windows:** x64 veya ARM64 bir bilgisayarda Windows 10 sürüm 1809 veya üzeri ya da Windows 11.
+* **.NET:** hiçbir şey kurmanız gerekmez. Yükleyiciler ve Microsoft Store sürümü .NET 10 çalışma zamanını içerir. .NET 10 SDK yalnızca kaynak koddan derlemek için gerekir.
+* **İnternet bağlantısı:** çeviriler, eş anlamlılar ve döviz kurları için. Dönüştürücü, en son indirilen kurlarla çevrimdışı da çalışır.
+* **İsteğe bağlı:** ekrandan metin okuma (OCR) ve yazım önerileri, Windows dil ayarlarında eklenmiş diller için Windows'un yerleşik desteğini kullanır.
 
 ## Kullanım
 
@@ -80,7 +87,7 @@ Ayarlar penceresinde dört sekme vardır: **Diller ve kısayollar**, **Davranı�
 Para birimi, Hacim, Uzunluk, Ağırlık ve Kütle, Sıcaklık, Enerji, Alan, Hız, Zaman, Güç, Veri, Basınç ve Açı.
 
 * **Otomatik algılama:** bir sayı üzerinde kısayol kullanıldığında çevirmen yerine dönüştürücü açılır.
-  Sayının yanındaki birim veya para birimi, İngilizce ya da İbranice olarak tanınır: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` ve daha fazlası.
+  Sayının yanındaki birim veya para birimi; simgesinden, para birimi kodundan veya yaygın adından tanınır: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` ve daha fazlası.
   * **Fiyatlar** yerel para biriminize, yerel para biriminden de USD'ye dönüştürülür.
   * **Ölçüler** metrik/İngiliz ölçü sistemindeki karşılıklarına dönüştürülür (km → mil, °C → °F, kg → lb...).
   * **Yalın bir sayı**, Hesap Makinesi'nde olduğu gibi en son seçtiğiniz kategoriyi ve birimleri kullanır.
@@ -225,7 +232,7 @@ dotnet build -c Release
 
 * Yönetici olarak çalışan uygulamalar, Milon da yönetici olarak çalışmadığı sürece okunamaz.
 * Windows OCR'ı bulunmayan yazı sistemlerindeki (İbranice, Tayca, Hint yazıları…) metinler, görüntülerin ve yalnızca görüntüden oluşan PDF'lerin içinde okunamaz.
-* Birim tanıma, yaygın İngilizce (ve bazı İbranice) yazımları kapsar. Tanınmayan her şey için açılır listeleri kullanın.
+* Birim tanıma; yaygın simgeleri, para birimi kodlarını ve birim yazımlarını kapsar. Tanınmayan her şey için açılır listeleri kullanın.
 * İngilizce içermeyen çiftlerde sözlük girdisi yoktur (Google bunları sağlamaz) ve Google istekleri sınırladığında
   yalnızca MyMemory çevirisi alınır.
 * İngilizce dışındaki arayüz çevirileri makine çevirisidir; düzeltmelerinizi memnuniyetle karşılarız.

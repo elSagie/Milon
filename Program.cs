@@ -20,6 +20,11 @@ internal static class Program
             return SelfTest.Run(offline: Has("--offline"), snapshots);
         }
 
+        if (Has("--benchmark"))
+        {
+            return Benchmark.Run();
+        }
+
         // Used by build-installer.ps1 to create assets\Milon.ico from the same drawing code as the tray icon.
         var exportIndex = Array.FindIndex(args, a => a.Equals("--export-icon", StringComparison.OrdinalIgnoreCase));
         if (exportIndex >= 0)
@@ -30,6 +35,19 @@ internal static class Program
             }
 
             IconFactory.WriteIco(args[exportIndex + 1]);
+            return 0;
+        }
+
+        // Used by packaging\build-msix.ps1 for the Store package's logos.
+        var logosIndex = Array.FindIndex(args, a => a.Equals("--export-logos", StringComparison.OrdinalIgnoreCase));
+        if (logosIndex >= 0)
+        {
+            if (logosIndex + 1 >= args.Length)
+            {
+                return 2;
+            }
+
+            IconFactory.WriteStoreLogos(args[logosIndex + 1]);
             return 0;
         }
 

@@ -6,7 +6,7 @@
 **dua bahasa apa pun** hanya dengan satu klik, menampilkan **tesaurus**, dan **mengonversi** harga serta ukuran seperti
 Kalkulator Windows. Antarmukanya tersedia dalam 21 bahasa.
 
-Versi saat ini: **2.2** (lihat [CHANGELOG](../CHANGELOG.md)).
+Versi saat ini: **2.2.2** (lihat [CHANGELOG](../CHANGELOG.md)).
 
 <img src="../design/snapshots/Bridge-light-translate.png" alt="Popup Milon: 'happy' diterjemahkan ke bahasa Ibrani, gaya Jembatan" width="440">
 
@@ -17,6 +17,13 @@ Unduh **Milon-x.y-x64.msi** terbaru dari halaman [Releases](https://github.com/e
 * **Tanpa hak admin atau .NET:** Milon dipasang untuk pengguna saat ini di `%LocalAppData%\Programs\Milon`, lengkap dengan pintasan di menu Start.
 * **SmartScreen:** penginstal belum ditandatangani secara digital (code-signed). Jika Windows SmartScreen menampilkan peringatan, pilih **Info selengkapnya → Tetap jalankan**.
 * **Menghapus instalasi:** buka **Pengaturan → Aplikasi → Aplikasi yang diinstal → Milon**. Cara ini juga menghapus entri *Jalankan saat Windows dimulai*.
+
+### Persyaratan
+
+* **Windows:** Windows 10 versi 1809 atau yang lebih baru, atau Windows 11, di PC x64 atau ARM64.
+* **.NET:** tidak ada yang perlu dipasang. Penginstal dan versi Microsoft Store sudah menyertakan runtime .NET 10. .NET 10 SDK hanya diperlukan untuk membangun dari kode sumber.
+* **Koneksi internet:** untuk terjemahan, sinonim, dan kurs. Konverter juga berfungsi secara offline dengan kurs terakhir yang diunduh.
+* **Opsional:** pembacaan teks dari layar (OCR) dan saran ejaan memakai dukungan bawaan Windows untuk bahasa yang ditambahkan di pengaturan bahasa Windows.
 
 ## Penggunaan
 
@@ -81,7 +88,7 @@ Tab **Konversi** bekerja seperti konverter di Kalkulator Windows, dengan 13 kate
 Mata uang, Volume, Panjang, Berat dan Massa, Suhu, Energi, Luas, Kecepatan, Waktu, Daya, Data, Tekanan, dan Sudut.
 
 * **Deteksi otomatis:** menggunakan pintasan pada sebuah angka akan membuka konverter, bukan penerjemah.
-  Satuan atau mata uang di samping angka dikenali, baik dalam bahasa Inggris maupun Ibrani: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph`, dan lainnya.
+  Satuan atau mata uang di samping angka dikenali dari simbol, kode mata uang, atau nama umumnya: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph`, dan lainnya.
   * **Harga** dikonversi ke mata uang lokal Anda, dan dari mata uang lokal ke USD.
   * **Ukuran** dikonversi ke padanan metrik/imperialnya (km → mil, °C → °F, kg → lb...).
   * **Angka tanpa satuan** menggunakan kategori dan satuan terakhir yang Anda pilih, seperti pada Kalkulator.
@@ -226,7 +233,7 @@ dotnet build -c Release
 
 * Aplikasi yang berjalan sebagai administrator tidak dapat dibaca kecuali Milon juga dijalankan sebagai administrator.
 * Teks dalam aksara yang tidak memiliki OCR Windows (Ibrani, Thai, aksara India…) tidak dapat dibaca di dalam gambar dan PDF yang hanya berisi gambar.
-* Pengenalan satuan mencakup ejaan bahasa Inggris yang umum (dan sebagian ejaan Ibrani). Gunakan daftar tarik-turun untuk apa pun yang tidak dikenali.
+* Pengenalan satuan mencakup simbol umum, kode mata uang, dan ejaan satuan. Gunakan daftar tarik-turun untuk apa pun yang tidak dikenalinya.
 * Pasangan tanpa bahasa Inggris tidak memiliki entri kamus (Google tidak menyediakannya) dan, saat Google membatasi permintaan,
   hanya mendapatkan terjemahan dari MyMemory.
 * Terjemahan antarmuka selain bahasa Inggris dibuat oleh mesin; koreksi sangat kami harapkan.

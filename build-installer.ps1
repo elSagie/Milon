@@ -1,18 +1,21 @@
 <#
 .SYNOPSIS
-  Builds the Milon installer: dist\Milon-<version>-x64.msi
+  Builds the Milon installers: dist\Milon-<version>-x64.msi (and -arm64.msi)
 
 .DESCRIPTION
   1. Creates assets\Milon.ico if it is missing (drawn by the app: Milon.exe --export-icon).
   2. Checks that the UI string tables (i18n\*.json) match the code (i18n\Update-Strings.ps1 -Check).
-  3. Publishes Milon as one self-contained exe (no .NET install needed on the target PC).
-  4. Runs the offline self-test against the published exe.
+  3. Publishes Milon as one self-contained exe per runtime (no .NET install needed on the target PC).
+  4. Runs the offline self-test against the published exe (skipped for ARM64 on a PC that can't run it).
   5. Builds the MSI with WiX Toolset v5 (downloaded automatically as a NuGet package).
 
 .EXAMPLE
-  ./build-installer.ps1
+  ./build-installer.ps1                               # x64
+  ./build-installer.ps1 -Runtime win-x64, win-arm64   # both
 #>
 param(
+    [ValidateSet('win-x64', 'win-arm64')]
+    [string[]]$Runtime = @('win-x64'),
     [switch]$SkipTests
 )
 
@@ -51,41 +54,61 @@ else {
 }
 if ($LASTEXITCODE -ne 0) { throw 'The UI string tables are out of date. Run ./i18n/Update-Strings.ps1 -Translate.' }
 
-Write-Host "`n== Publishing Milon $version (self-contained, single file) =="
-$publishDir = Join-Path $PSScriptRoot 'publish'
-if (Test-Path -LiteralPath $publishDir) { Remove-Item -LiteralPath $publishDir -Recurse -Force }
-dotnet publish $project -c Release -r win-x64 --self-contained true -o $publishDir -nologo `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
-    -p:DebugType=None -p:DebugSymbols=false
-if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
-
-# The MSI installs exactly one file; anything else in the publish folder would be left out.
-$published = @(Get-ChildItem -LiteralPath $publishDir -File)
-if ($published.Count -ne 1 -or $published[0].Name -ne 'Milon.exe') {
-    throw "Expected only Milon.exe in $publishDir, found: $($published.Name -join ', ')"
-}
-
-if (-not $SkipTests) {
-    Write-Host "`n== Self-test (offline) =="
-    $exe = Join-Path $publishDir 'Milon.exe'
-    $test = Start-Process -FilePath $exe -ArgumentList '--selftest', '--offline' -Wait -PassThru -NoNewWindow
-    $log = Join-Path $env:APPDATA 'Milon\selftest.log'
-    if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding UTF8 | Select-Object -Last 8 }
-    if ($test.ExitCode -ne 0) { throw "Self-test failed (exit code $($test.ExitCode)). Full log: $log" }
-}
-
-Write-Host "`n== Building the MSI =="
 $dist = Join-Path $PSScriptRoot 'dist'
-if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
-dotnet build (Join-Path $PSScriptRoot 'installer\Milon.Installer.wixproj') -c Release -nologo `
-    "-p:MilonVersion=$msiVersion" "-p:MilonFileVersion=$version" "-p:MilonPublishDir=$publishDir"
-if ($LASTEXITCODE -ne 0) { throw 'Building the MSI failed.' }
+New-Item -ItemType Directory -Path $dist -Force | Out-Null
+$hostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
 
-$msi = Get-ChildItem -LiteralPath $dist -Filter "Milon-$version-x64.msi" -Recurse | Select-Object -First 1
-if (-not $msi) { throw "The MSI was not found under $dist." }
-$target = Join-Path $dist $msi.Name
-if ($msi.FullName -ne $target) { Move-Item -LiteralPath $msi.FullName -Destination $target -Force }
-Get-ChildItem -LiteralPath $dist | Where-Object { $_.Name -ne $msi.Name } | Remove-Item -Recurse -Force
+foreach ($rid in $Runtime) {
+    $arch = $rid.Substring('win-'.Length)
 
-$sizeMb = [math]::Round((Get-Item -LiteralPath $target).Length / 1MB, 1)
-Write-Host "`nInstaller: $target ($sizeMb MB)"
+    Write-Host "`n== Publishing Milon $version for $arch (self-contained, single file) =="
+    $publishDir = Join-Path $PSScriptRoot "publish\$rid"
+    if (Test-Path -LiteralPath $publishDir) { Remove-Item -LiteralPath $publishDir -Recurse -Force }
+    dotnet publish $project -c Release -r $rid --self-contained true -o $publishDir -nologo `
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+        -p:DebugType=None -p:DebugSymbols=false
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+
+    # The MSI installs exactly one file; anything else in the publish folder would be left out.
+    $published = @(Get-ChildItem -LiteralPath $publishDir -File)
+    if ($published.Count -ne 1 -or $published[0].Name -ne 'Milon.exe') {
+        throw "Expected only Milon.exe in $publishDir, found: $($published.Name -join ', ')"
+    }
+
+    # x64 builds also run on ARM64 PCs (emulated); ARM64 builds only run on ARM64.
+    $canRun = $arch -eq 'x64' -or $hostArch -eq [System.Runtime.InteropServices.Architecture]::Arm64
+    if ($SkipTests) {
+        Write-Host 'Self-test skipped (-SkipTests).'
+    }
+    elseif (-not $canRun) {
+        Write-Host "Self-test skipped: this $hostArch PC can't run the $arch build."
+    }
+    else {
+        Write-Host "`n== Self-test (offline, $arch) =="
+        $exe = Join-Path $publishDir 'Milon.exe'
+        $test = Start-Process -FilePath $exe -ArgumentList '--selftest', '--offline' -Wait -PassThru -NoNewWindow
+        $log = Join-Path $env:APPDATA 'Milon\selftest.log'
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding UTF8 | Select-Object -Last 8 }
+        if ($test.ExitCode -ne 0) { throw "Self-test failed (exit code $($test.ExitCode)). Full log: $log" }
+    }
+
+    Write-Host "`n== Building the $arch MSI =="
+    $wixOut = Join-Path $PSScriptRoot "obj\installer\$arch"
+    if (Test-Path -LiteralPath $wixOut) { Remove-Item -LiteralPath $wixOut -Recurse -Force }
+    dotnet build (Join-Path $PSScriptRoot 'installer\Milon.Installer.wixproj') -c Release -nologo `
+        "-p:MilonVersion=$msiVersion" "-p:MilonFileVersion=$version" "-p:MilonPublishDir=$publishDir" `
+        "-p:MilonArch=$arch"
+    if ($LASTEXITCODE -ne 0) { throw "Building the $arch MSI failed." }
+
+    $name = "Milon-$version-$arch.msi"
+    $msi = Get-ChildItem -LiteralPath $wixOut -Filter $name -Recurse | Select-Object -First 1
+    if (-not $msi) { throw "$name was not found under $wixOut." }
+
+    # Replace older builds for this architecture; installers for other architectures stay.
+    Get-ChildItem -LiteralPath $dist -Filter "Milon-*-$arch.msi" | Remove-Item -Force
+    $target = Join-Path $dist $name
+    Copy-Item -LiteralPath $msi.FullName -Destination $target -Force
+
+    $sizeMb = [math]::Round((Get-Item -LiteralPath $target).Length / 1MB, 1)
+    Write-Host "`nInstaller: $target ($sizeMb MB)"
+}

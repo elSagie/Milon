@@ -1,0 +1,141 @@
+name: Release
+
+# Push a tag that matches <Version> in Milon.csproj (e.g. v2.2) to build, sign and publish a draft release.
+# Signing runs only after SignPath is set up (repository variable SIGNPATH_ORGANIZATION_ID and secret
+# SIGNPATH_API_TOKEN, see docs/launch-playbook.md); until then the draft release gets unsigned MSIs.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build again, e.g. v2.2
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      unsigned-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - id: version
+        name: Check the tag against Milon.csproj
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Milon.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $tag = '${{ inputs.tag || github.ref_name }}'
+          if ($tag -ne "v$version") { throw "Tag $tag doesn't match <Version>$version</Version> in Milon.csproj." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Build the MSIs (x64 and ARM64, offline self-test)
+        shell: pwsh
+        run: ./build-installer.ps1 -Runtime win-x64, win-arm64
+
+      - name: Build the Microsoft Store package
+        shell: pwsh
+        run: ./packaging/build-msix.ps1 -SkipTests
+
+      - id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-msi
+          path: dist/*.msi
+          if-no-files-found: error
+
+      # Upload this bundle to Partner Center; the Store signs it.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-package
+          path: dist/*.msixbundle
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      # Signs Milon.exe inside each MSI, then the MSI (see .signpath/artifact-configuration.xml).
+      # Every release waits for a manual approval in SignPath.
+      - uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'Milon' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'msi' }}
+          github-artifact-id: ${{ needs.build.outputs.unsigned-artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: signed
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-msi
+          path: signed/*.msi
+          if-no-files-found: error
+
+  release:
+    needs: [build, sign]
+    if: ${{ always() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.tag }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.sign.result == 'success' && 'signed-msi' || 'unsigned-msi' }}
+          path: out
+
+      - name: Checksums and release notes
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          SIGNED: ${{ needs.sign.result == 'success' }}
+        run: |
+          cd out
+          sha256sum *.msi > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cd ..
+          # The CHANGELOG section of this version, then install notes.
+          awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          {
+            echo
+            echo '### Download'
+            echo
+            echo "* **Milon-$VERSION-x64.msi**: most Windows 10/11 PCs. **Milon-$VERSION-arm64.msi**: Windows on ARM (Snapdragon) PCs."
+            echo '* Or: `winget install EliSagie.Milon`'
+            echo '* SHA256 checksums: `SHA256SUMS.txt`'
+            if [ "$SIGNED" != "true" ]; then
+              echo '* The installers are not code-signed yet. If Windows SmartScreen warns, choose **More info → Run anyway**.'
+            fi
+          } >> notes.md
+          cat notes.md
+
+      - name: Create or update the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" out/*.msi out/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" out/*.msi out/SHA256SUMS.txt --draft --verify-tag \
+              --title "Milon $VERSION" --notes-file notes.md
+          fi
+          echo "Review and publish the draft at https://github.com/${{ github.repository }}/releases"

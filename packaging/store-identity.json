@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy these from Partner Center → your app → Product management → Product identity. The defaults below only work for local test packages.",
+  "IdentityName": "EliSagie.Milon",
+  "Publisher": "CN=Eli Sagie",
+  "PublisherDisplayName": "Eli Sagie"
+}

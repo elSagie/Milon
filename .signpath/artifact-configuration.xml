@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for Milon releases (paste it into SignPath → Project "Milon" → Artifact
+  configurations → "msi"). The GitHub artifact is a ZIP with the x64 and ARM64 MSIs; for each one SignPath signs
+  Milon.exe inside it first, then the MSI itself, so one approval per release covers everything.
+  SignPath Foundation requires product metadata restrictions on signed binaries (product name and version).
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <msi-file path="Milon-*-x64.msi">
+      <pe-file path="Milon.exe" product-name="Milon">
+        <authenticode-sign />
+      </pe-file>
+      <authenticode-sign />
+    </msi-file>
+    <msi-file path="Milon-*-arm64.msi">
+      <pe-file path="Milon.exe" product-name="Milon">
+        <authenticode-sign />
+      </pe-file>
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

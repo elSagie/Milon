@@ -9,7 +9,7 @@ namespace Milon;
 /// <summary>
 /// Client for Google Translate's free "gtx" endpoint (the one used by the Translate browser widgets).
 /// One request returns the translation plus dictionary entries (dt=bd), synonyms (dt=ss),
-/// definitions (dt=md) and transliteration (dt=rm).
+/// definitions (dt=md), transliteration (dt=rm) and spelling correction (dt=qca, "Did you mean").
 /// </summary>
 public sealed class GoogleTranslateClient
 {
@@ -23,7 +23,7 @@ public sealed class GoogleTranslateClient
     }
 
     public static string BuildUrl(string text, Lang source, Lang target) =>
-        $"{Endpoint}?client=gtx&dj=1&ie=UTF-8&oe=UTF-8&hl=en&dt=t&dt=bd&dt=ss&dt=md&dt=rm"
+        $"{Endpoint}?client=gtx&dj=1&ie=UTF-8&oe=UTF-8&hl=en&dt=t&dt=bd&dt=ss&dt=md&dt=rm&dt=qca"
         + $"&sl={source.GoogleCode()}&tl={target.GoogleCode()}&q={Uri.EscapeDataString(text)}";
 
     public async Task<ProviderLookup> LookupAsync(string text, Lang source, Lang target, CancellationToken ct)
@@ -153,6 +153,12 @@ public sealed class GoogleTranslateClient
             }
         }
 
+        string? spelling = null;
+        if (root.TryGetProperty("spell", out var spell))
+        {
+            spelling = NonEmpty(Str(spell, "spell_res"));
+        }
+
         return new ProviderLookup
         {
             Providers = new[] { SourceNames.Google },
@@ -160,6 +166,7 @@ public sealed class GoogleTranslateClient
             Transliteration = translit,
             SourceTransliteration = sourceTranslit,
             DetectedSource = Str(root, "src"),
+            SpellingSuggestion = spelling,
             Dictionary = dictionary,
             Synsets = synsets,
             Definitions = definitions,

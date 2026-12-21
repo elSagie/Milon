@@ -6,7 +6,7 @@
 nhấp chuột, ứng dụng dịch giữa **hai ngôn ngữ bất kỳ**, hiển thị **từ điển đồng nghĩa** và **chuyển đổi** giá tiền cũng như
 đơn vị đo giống như Máy tính Windows. Giao diện có sẵn bằng 21 ngôn ngữ.
 
-Phiên bản hiện tại: **2.2** (xem [CHANGELOG](../CHANGELOG.md)).
+Phiên bản hiện tại: **2.2.2** (xem [CHANGELOG](../CHANGELOG.md)).
 
 <img src="../design/snapshots/Bridge-light-translate.png" alt="Cửa sổ bật lên của Milon: 'happy' được dịch sang tiếng Hebrew, kiểu Cầu" width="440">
 
@@ -17,6 +17,13 @@ Tải tệp **Milon-x.y-x64.msi** mới nhất từ trang [Releases](https://git
 * **Không cần quyền quản trị hay .NET:** ứng dụng được cài cho người dùng hiện tại vào `%LocalAppData%\Programs\Milon`, kèm một lối tắt trong menu Start.
 * **SmartScreen:** trình cài đặt hiện chưa được ký mã. Nếu Windows SmartScreen đưa ra cảnh báo, hãy chọn **More info → Run anyway**.
 * **Gỡ cài đặt:** vào **Cài đặt → Ứng dụng → Ứng dụng đã cài đặt → Milon**. Thao tác này cũng xóa mục *Khởi động cùng Windows*.
+
+### Yêu cầu hệ thống
+
+* **Windows:** Windows 10 phiên bản 1809 trở lên, hoặc Windows 11, trên máy tính x64 hoặc ARM64.
+* **.NET:** không cần cài gì thêm. Các trình cài đặt và phiên bản Microsoft Store đã kèm runtime .NET 10. Chỉ khi biên dịch từ mã nguồn mới cần .NET 10 SDK.
+* **Kết nối Internet:** để dịch, tra từ đồng nghĩa và cập nhật tỷ giá. Bộ chuyển đổi vẫn hoạt động ngoại tuyến với tỷ giá tải về gần nhất.
+* **Tùy chọn:** tính năng đọc văn bản trên màn hình (OCR) và gợi ý chính tả dùng khả năng tích hợp sẵn của Windows cho các ngôn ngữ đã thêm trong phần cài đặt ngôn ngữ của Windows.
 
 ## Cách sử dụng
 
@@ -81,7 +88,7 @@ Tab **Chuyển đổi** hoạt động giống các bộ chuyển đổi của M
 Tiền tệ, Thể tích, Chiều dài, Trọng lượng và khối lượng, Nhiệt độ, Năng lượng, Diện tích, Tốc độ, Thời gian, Công suất, Dữ liệu, Áp suất và Góc.
 
 * **Nhận diện tự động:** khi dùng phím tắt trên một con số, bộ chuyển đổi sẽ mở ra thay cho trình dịch.
-  Đơn vị hoặc tiền tệ đứng cạnh con số được nhận diện, bằng tiếng Anh hoặc tiếng Hebrew: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` và nhiều đơn vị khác.
+  Đơn vị hoặc tiền tệ đứng cạnh con số được nhận diện qua ký hiệu, mã tiền tệ hoặc tên thông dụng: `$`, `€`, `₪`, `ש"ח`, `USD`, `km`, `ק"מ`, `kg`, `קילו`, `°F`, `GB`, `mph` và nhiều đơn vị khác.
   * **Giá tiền** được quy đổi sang đồng tiền trong nước của bạn, còn giá bằng đồng tiền trong nước được quy đổi sang USD.
   * **Số đo** được chuyển đổi sang đơn vị tương ứng trong hệ mét/hệ đo lường Anh (km → dặm, °C → °F, kg → lb...).
   * **Một con số đứng riêng** sẽ dùng nhóm và các đơn vị bạn chọn lần gần nhất, giống như Máy tính.
@@ -226,7 +233,7 @@ dotnet build -c Release
 
 * Không thể đọc các ứng dụng chạy với quyền quản trị, trừ khi Milon cũng chạy với quyền quản trị.
 * Văn bản thuộc các hệ chữ không có OCR của Windows (tiếng Hebrew, tiếng Thái, các hệ chữ Ấn Độ…) không thể được đọc bên trong hình ảnh và tệp PDF chỉ chứa hình ảnh.
-* Tính năng nhận diện đơn vị bao quát các cách viết thông dụng trong tiếng Anh (và một số trong tiếng Hebrew). Hãy dùng các danh sách thả xuống cho những gì không được nhận diện.
+* Tính năng nhận diện đơn vị bao quát các ký hiệu thông dụng, mã tiền tệ và cách viết đơn vị. Hãy dùng các danh sách thả xuống cho những gì nó không nhận diện được.
 * Các cặp ngôn ngữ không có tiếng Anh không có mục từ điển (Google không cung cấp) và, khi Google giới hạn yêu cầu,
   chỉ có bản dịch từ MyMemory.
 * Các bản dịch giao diện ngoài tiếng Anh đều do máy dịch; mọi góp ý chỉnh sửa đều được hoan nghênh.

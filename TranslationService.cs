@@ -16,6 +16,8 @@ public sealed class TranslationService
     private static readonly TimeSpan MaxCooldown = TimeSpan.FromMinutes(30);
     // Backup results can be incomplete (e.g. Wiktionary didn't answer), so they are kept only briefly.
     private static readonly TimeSpan BackupTtl = TimeSpan.FromDays(1);
+    // A service contacted this recently still has an open connection, so warming it again is pointless.
+    private static readonly TimeSpan WarmWindow = TimeSpan.FromSeconds(45);
 
     private readonly GoogleTranslateClient _google;
     private readonly AzureTranslatorClient _azure;
@@ -24,12 +26,17 @@ public sealed class TranslationService
     private readonly DatamuseClient _datamuse;
     private readonly Func<AppSettings> _settings;
     private readonly LookupCache _cache;
+    private readonly Func<string, Lang, SpellSuggestion?> _spellCheck;
+    private readonly HttpClient _http;
+    private readonly Dictionary<string, DateTime> _lastContact = new();
     private readonly object _gate = new();
     private DateTime _googleBlockedUntilUtc;
     private int _googleRefusals;
 
     /// <param name="cache">Null keeps lookups in memory only.</param>
-    public TranslationService(HttpClient http, Func<AppSettings> settings, LookupCache? cache = null)
+    /// <param name="spellCheck">Spelling check when Google didn't answer; Windows' spell checker by default.</param>
+    public TranslationService(HttpClient http, Func<AppSettings> settings, LookupCache? cache = null,
+        Func<string, Lang, SpellSuggestion?>? spellCheck = null)
     {
         _google = new GoogleTranslateClient(http);
         _azure = new AzureTranslatorClient(http);
@@ -38,6 +45,8 @@ public sealed class TranslationService
         _datamuse = new DatamuseClient(http);
         _settings = settings;
         _cache = cache ?? new LookupCache(null);
+        _spellCheck = spellCheck ?? WindowsSpellChecker.Check;
+        _http = http;
     }
 
     public static string DefaultCachePath => Path.Combine(AppPaths.DataFolder, "cache.json");
@@ -54,11 +63,116 @@ public sealed class TranslationService
         }
     }
 
+    /// <summary>Google refused its last request(s) and hasn't answered since (it may still be refusing).</summary>
+    private bool GoogleRecentlyRefused
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _googleRefusals > 0;
+            }
+        }
+    }
+
+    /// <summary>How long the first of Google and Azure may take before the other is asked too.</summary>
+    internal TimeSpan HedgeDelay { get; set; } = TimeSpan.FromSeconds(1.2);
+
+    /// <summary>For the self-test: as if the cool-down had run out (Google is tried again, but still counts as refusing).</summary>
+    internal void EndGoogleCooldown()
+    {
+        lock (_gate)
+        {
+            _googleBlockedUntilUtc = DateTime.MinValue;
+        }
+    }
+
     public void FlushCache() => _cache.Flush();
+
+    /// <summary>
+    /// Opens connections to the services the next lookup will likely use, so it doesn't wait for DNS, TCP and TLS.
+    /// Called when a lookup shortcut fires, while the text is still being read. Each service is warmed at most every
+    /// 45 seconds; the requests are tiny HEAD requests that need no key and count against no quota.
+    /// </summary>
+    /// <returns>How many services were contacted.</returns>
+    public int WarmUp()
+    {
+        var settings = _settings();
+        var googleUsable = !GoogleCoolingDown;
+        var azureFirst = settings.HasAzureKey && TranslationProviders.Normalize(settings.TranslationProvider) == TranslationProviders.Azure;
+        var azureLikely = settings.HasAzureKey && (azureFirst || !googleUsable || GoogleRecentlyRefused);
+        var english = settings.My == Lang.English || settings.Other == Lang.English;
+
+        var targets = new List<(string Source, string Url)>();
+        if (googleUsable && !azureFirst)
+        {
+            targets.Add((SourceNames.Google, "https://translate.googleapis.com/"));
+        }
+
+        // With a key, Azure is the first fallback (and is asked right away when Google is refusing), so keep it warm too.
+        if (settings.HasAzureKey)
+        {
+            targets.Add((SourceNames.Azure, "https://api.cognitive.microsofttranslator.com/"));
+        }
+
+        if ((english && azureLikely) || (!googleUsable && !settings.HasAzureKey))
+        {
+            targets.Add((SourceNames.Wiktionary, "https://freedictionaryapi.com/"));
+        }
+
+        if (english)
+        {
+            targets.Add(("Datamuse", "https://api.datamuse.com/"));
+        }
+
+        var started = 0;
+        var now = DateTime.UtcNow;
+        foreach (var (source, url) in targets)
+        {
+            lock (_gate)
+            {
+                if (_lastContact.TryGetValue(source, out var last) && now - last < WarmWindow)
+                {
+                    continue;
+                }
+
+                _lastContact[source] = now;
+            }
+
+            started++;
+            _ = PingAsync(url);
+        }
+
+        return started;
+    }
+
+    private async Task PingAsync(string url)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var request = new HttpRequestMessage(HttpMethod.Head, url);
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Only a warm-up: the lookup itself reports problems.
+        }
+    }
+
+    private void Touch(string source)
+    {
+        lock (_gate)
+        {
+            _lastContact[source] = DateTime.UtcNow;
+        }
+    }
 
     /// <param name="from">Source language chosen in the popup (null = detect).</param>
     /// <param name="to">Target language chosen in the popup (null = from the language settings).</param>
-    public async Task<LookupResult> LookupAsync(string text, LookupMode mode, CancellationToken ct, Lang? from = null, Lang? to = null)
+    /// <param name="progress">Gets the translation as soon as it's known, before synonyms and definitions arrive.</param>
+    public async Task<LookupResult> LookupAsync(string text, LookupMode mode, CancellationToken ct, Lang? from = null, Lang? to = null,
+        IProgress<LookupResult>? progress = null)
     {
         var query = TextUtil.Clean(text);
         if (!TextUtil.ContainsLetter(query))
@@ -86,6 +200,13 @@ public sealed class TranslationService
         }
 
         var isShort = TextUtil.IsShort(query);
+
+        // Azure has no definitions or synonyms; they come from Wiktionary for English words. When Azure will likely
+        // answer, ask Wiktionary at the same time instead of after it (it's the slowest source, ~0.5–1 s).
+        var azureLikely = settings.HasAzureKey && (GoogleCoolingDown || GoogleRecentlyRefused
+            || TranslationProviders.Normalize(settings.TranslationProvider) == TranslationProviders.Azure);
+        var wiktionaryTask = isShort && source == Lang.English && azureLikely ? WiktionaryEntryAsync(query, target, ct) : null;
+
         var main = await ResolveAsync(query, source, target, dictionaryOnly: false, ct).ConfigureAwait(false);
 
         if (source.IsAuto && Lang.Find(main.DetectedSource) is { IsAuto: false } detected)
@@ -99,27 +220,55 @@ public sealed class TranslationService
             }
         }
 
-        // Azure has no definitions or synonyms; take them from Wiktionary for English words.
+        // The definitions and synonyms are added in the background, after the translation is shown.
         if (isShort && source == Lang.English && main.Providers.Contains(SourceNames.Azure))
         {
-            main = await EnrichFromWiktionaryAsync(main, query, target, ct).ConfigureAwait(false);
+            wiktionaryTask ??= WiktionaryEntryAsync(query, target, ct);
+        }
+        else
+        {
+            wiktionaryTask = null;
         }
 
         var sourceScript = source.IsAuto ? ScriptDetector.Dominant(query) ?? Script.Latin : source.Script;
+        var suggestion = main.SpellingSuggestion is { } spelling
+            && TextUtil.ComparisonKey(spelling) != TextUtil.ComparisonKey(query) ? spelling : null;
+        // A misspelled word gets no translation (Google would guess one, or spell it out phonetically), only the suggestion.
+        // Longer text keeps its translation: one typo in a sentence doesn't make the rest wrong.
+        var misspelled = suggestion != null && isShort;
+
+        // Azure and the backup sources don't check spelling; Windows' spell checker does, on this PC. Its guesses are
+        // weaker than Google's, so the translation is dropped only for a near-certain fix (one typo per word).
+        if (suggestion == null && isShort && !source.IsAuto && !main.Providers.Contains(SourceNames.Google))
+        {
+            var local = await Task.Run(() => _spellCheck(query, source), ct).ConfigureAwait(false);
+            if (local != null && TextUtil.ComparisonKey(local.Corrected) != TextUtil.ComparisonKey(query))
+            {
+                suggestion = local.Corrected;
+                misspelled = local.Confident;
+            }
+        }
+
         var result = new LookupResult
         {
             Mode = mode,
             Query = query,
             Source = source,
             Target = target,
-            Translation = main.Translation,
-            SourceTransliteration = sourceScript == Script.Latin ? null : NonEmpty(main.SourceTransliteration, query),
-            TargetTransliteration = target.Script == Script.Latin ? null : NonEmpty(main.Transliteration, main.Translation),
-            Dictionary = main.Dictionary,
-            Definitions = main.Definitions,
+            Translation = misspelled ? "" : main.Translation,
+            SpellingSuggestion = suggestion,
+            SourceTransliteration = misspelled || sourceScript == Script.Latin ? null : NonEmpty(main.SourceTransliteration, query),
+            TargetTransliteration = misspelled || target.Script == Script.Latin ? null : NonEmpty(main.Transliteration, main.Translation),
+            Dictionary = misspelled ? Array.Empty<DictionaryGroup>() : main.Dictionary,
+            Definitions = misspelled ? Array.Empty<DefinitionGroup>() : main.Definitions,
             IsShortText = isShort,
         };
         Track(result, main);
+
+        if (misspelled)
+        {
+            return result;
+        }
 
         if (!isShort || source.IsAuto)
         {
@@ -136,10 +285,15 @@ public sealed class TranslationService
         var max = Math.Clamp(settings.MaxSynonymsPerGroup, 3, 50);
         var withEnglish = source == Lang.English || target == Lang.English;
 
+        // Show the translation now; the rest follows.
+        progress?.Report(result.Snapshot(extrasPending: true));
+        var enrichedTask = wiktionaryTask == null ? Task.FromResult(main) : WithWiktionaryAsync(main, wiktionaryTask);
+
         // The main lookup has the source synonyms (or English back-translations) only when English is involved;
         // other pairs get them from a parallel lookup into English.
         var sourceTask = OptionalAsync<IReadOnlyList<WordGroup>>(
-            () => SynonymsAsync(query, source, expand: mode == LookupMode.Thesaurus, withEnglish ? main : null, target, max, result, ct),
+            async () => await SynonymsAsync(query, source, expand: mode == LookupMode.Thesaurus,
+                withEnglish ? await enrichedTask.ConfigureAwait(false) : null, target, max, result, ct).ConfigureAwait(false),
             Array.Empty<WordGroup>(), result, L.T("synonyms"), ct);
 
         var primary = TextUtil.Clean(main.Translation);
@@ -160,6 +314,13 @@ public sealed class TranslationService
             : Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
 
         await Task.WhenAll(sourceTask, targetTask, antonymTask).ConfigureAwait(false);
+
+        var enriched = await enrichedTask.ConfigureAwait(false);
+        if (enriched != main)
+        {
+            result.Definitions = enriched.Definitions;
+            Track(result, enriched);
+        }
 
         result.SourceSynonyms = sourceTask.Result;
         result.TargetSynonyms = targetTask.Result;
@@ -275,7 +436,8 @@ public sealed class TranslationService
         var region = settings.AzureTranslatorRegion;
         var email = settings.MyMemoryEmail;
 
-        var google = (Name: SourceNames.Google, Key: CacheKey("google", text, source, target),
+        // "google2": entries cached before spelling suggestions were requested lack them, so they are not reused.
+        var google = (Name: SourceNames.Google, Key: CacheKey("google2", text, source, target),
             Fetch: (Func<Task<ProviderLookup>>)(() => _google.LookupAsync(text, source, target, ct)));
         var azure = (Name: SourceNames.Azure, Key: CacheKey("azure", text, source, target),
             Fetch: (Func<Task<ProviderLookup>>)(() => _azure.LookupAsync(text, source, target, azureKey, region, TextUtil.WordCount(text) <= 3, ct)));
@@ -299,40 +461,98 @@ public sealed class TranslationService
 
         TranslationException? firstError = null;
         var googleRefused = false;
-        foreach (var (name, key, fetch) in steps)
+
+        // One source: its cached answer, else a request. Null when it failed (the error is remembered).
+        async Task<ProviderLookup?> Attempt((string Name, string Key, Func<Task<ProviderLookup>> Fetch) step)
         {
-            if (_cache.TryGet(key, out var hit))
+            if (_cache.TryGet(step.Key, out var hit))
             {
                 return hit;
             }
 
-            if (name == SourceNames.Google && GoogleCoolingDown)
-            {
-                googleRefused = true;
-                continue;
-            }
-
+            Touch(step.Name);
             try
             {
-                var lookup = await fetch().ConfigureAwait(false);
-                if (name == SourceNames.Google)
+                var lookup = await step.Fetch().ConfigureAwait(false);
+                if (step.Name == SourceNames.Google)
                 {
                     OnGoogleAnswered();
                 }
 
-                _cache.Set(key, lookup, name == SourceNames.Wiktionary ? BackupTtl : null);
+                _cache.Set(step.Key, lookup, step.Name == SourceNames.Wiktionary ? BackupTtl : null);
                 return lookup;
             }
             catch (TranslationException ex) when (!ct.IsCancellationRequested)
             {
-                AppPaths.Log($"{name} lookup failed for '{text}'.", ex);
-                if (name == SourceNames.Google && ex is RateLimitedException)
+                AppPaths.Log($"{step.Name} lookup failed for '{text}'.", ex);
+                if (step.Name == SourceNames.Google && ex is RateLimitedException)
                 {
                     OnGoogleRefused();
                     googleRefused = true;
                 }
 
-                firstError ??= ex;
+                lock (steps)
+                {
+                    firstError ??= ex;
+                }
+
+                return null;
+            }
+        }
+
+        if (GoogleCoolingDown)
+        {
+            if (_cache.TryGet(google.Key, out var cached))
+            {
+                return cached;
+            }
+
+            steps.Remove(google);
+            googleRefused = true;
+        }
+
+        var next = 0;
+        if (steps.Count >= 3)
+        {
+            // Google and Azure: don't make the user wait for one that is slow or refusing. Start the second right
+            // away when Google refused recently (it likely still does), otherwise once the first is slow to answer.
+            next = 2;
+            var first = Attempt(steps[0]);
+            Task<ProviderLookup?> second;
+            if (steps[0].Name == SourceNames.Google && GoogleRecentlyRefused)
+            {
+                second = Attempt(steps[1]);
+            }
+            else
+            {
+                if (await Task.WhenAny(first, Task.Delay(HedgeDelay, ct)).ConfigureAwait(false) == first
+                    && await first.ConfigureAwait(false) is { } quick)
+                {
+                    return quick;
+                }
+
+                ct.ThrowIfCancellationRequested();
+                second = Attempt(steps[1]);
+            }
+
+            var running = new List<Task<ProviderLookup?>> { first, second };
+            while (running.Count > 0)
+            {
+                var done = await Task.WhenAny(running).ConfigureAwait(false);
+                running.Remove(done);
+                if (await done.ConfigureAwait(false) is { } lookup)
+                {
+                    // The other one finishes in the background: a Google answer still resets its refusal count.
+                    return lookup;
+                }
+            }
+        }
+
+        foreach (var step in steps.Skip(next))
+        {
+            if (await Attempt(step).ConfigureAwait(false) is { } lookup)
+            {
+                return lookup;
             }
         }
 
@@ -408,30 +628,39 @@ public sealed class TranslationService
         };
     }
 
-    private async Task<ProviderLookup> EnrichFromWiktionaryAsync(ProviderLookup main, string word, Lang target, CancellationToken ct)
+    /// <summary>Wiktionary's entry for an English word (cached), or null when it has none or didn't answer.</summary>
+    private async Task<ProviderLookup?> WiktionaryEntryAsync(string word, Lang target, CancellationToken ct)
     {
         var key = CacheKey("wiktionary", word, Lang.English, target);
-        if (!_cache.TryGet(key, out var dict))
+        if (_cache.TryGet(key, out var dict))
         {
-            try
-            {
-                var fetched = await _wiktionary.LookupAsync(word, Lang.English, ct, target).ConfigureAwait(false);
-                if (fetched == null)
-                {
-                    return main;
-                }
-
-                dict = fetched;
-                _cache.Set(key, dict);
-            }
-            catch (TranslationException ex) when (!ct.IsCancellationRequested)
-            {
-                AppPaths.Log($"Wiktionary lookup failed for '{word}'.", ex);
-                return main;
-            }
+            return dict;
         }
 
-        if (dict.Definitions.Count == 0 && dict.Synsets.Count == 0)
+        try
+        {
+            var fetched = await _wiktionary.LookupAsync(word, Lang.English, ct, target).ConfigureAwait(false);
+            if (fetched != null)
+            {
+                _cache.Set(key, fetched);
+            }
+
+            return fetched;
+        }
+        catch (TranslationException ex) when (!ct.IsCancellationRequested)
+        {
+            AppPaths.Log($"Wiktionary lookup failed for '{word}'.", ex);
+            return null;
+        }
+    }
+
+    private static async Task<ProviderLookup> WithWiktionaryAsync(ProviderLookup main, Task<ProviderLookup?> entry) =>
+        WithWiktionary(main, await entry.ConfigureAwait(false));
+
+    /// <summary>Azure's lookup plus Wiktionary's definitions and synonyms (Azure has neither).</summary>
+    private static ProviderLookup WithWiktionary(ProviderLookup main, ProviderLookup? dict)
+    {
+        if (dict == null || (dict.Definitions.Count == 0 && dict.Synsets.Count == 0))
         {
             return main;
         }
@@ -443,6 +672,8 @@ public sealed class TranslationService
             Translation = main.Translation,
             Transliteration = main.Transliteration,
             SourceTransliteration = main.SourceTransliteration,
+            DetectedSource = main.DetectedSource,
+            SpellingSuggestion = main.SpellingSuggestion,
             Dictionary = main.Dictionary,
             Synsets = dict.Synsets,
             Definitions = dict.Definitions,
