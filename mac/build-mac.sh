@@ -7,7 +7,8 @@
 # Signing (optional; without it the app is ad-hoc signed and Gatekeeper warns on other Macs):
 #   MILON_SIGN_IDENTITY   "Developer ID Application: Your Name (TEAMID)", from the login keychain
 #   MILON_NOTARY_PROFILE  a notarytool keychain profile (xcrun notarytool store-credentials), to notarize and staple
-# Extra MSBuild arguments can be passed in MILON_MSBUILD_ARGS (e.g. "-p:ValidateXcodeVersion=false").
+# Extra MSBuild arguments can be passed in MILON_MSBUILD_ARGS, e.g. "-p:ValidateXcodeVersion=false -p:Registrar=dynamic"
+# when the installed Xcode is older than the one the macOS workload expects (error MT0179).
 set -euo pipefail
 
 cd "$(dirname "$0")"

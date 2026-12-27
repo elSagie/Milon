@@ -52,9 +52,11 @@ jobs:
         run: xcodebuild -version
 
       - name: Build Milon.app and the .dmg
-        # The runner's default Xcode can be newer than the one the workload was built against; that works fine.
+        # The latest .NET 10 macOS workload targets a newer Xcode than the runner's. Skipping the Xcode version check and
+        # using the dynamic registrar (Objective-C classes registered at startup, not compiled against the newest SDK
+        # headers) builds it with the installed Xcode.
         env:
-          MILON_MSBUILD_ARGS: -p:ValidateXcodeVersion=false
+          MILON_MSBUILD_ARGS: -p:ValidateXcodeVersion=false -p:Registrar=dynamic
         run: bash mac/build-mac.sh
 
       - uses: actions/upload-artifact@v4
