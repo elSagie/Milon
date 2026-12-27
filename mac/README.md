@@ -30,8 +30,9 @@ dotnet run --project mac/Milon.Core.Tests        # core tests
 dotnet build mac/tools/MacCompileCheck           # type-check the Mac app
 ```
 
-CI (`.github/workflows/mac.yml`) runs both on every push and pull request, and builds the `.dmg` on a `macos-26`
-runner (artifact **Milon-mac**).
+CI (`.github/workflows/mac.yml`) runs both on Windows and Linux on every push and pull request, and builds the
+`.dmg` on a `macos-26` runner (artifact **Milon-mac**). When GitHub is short of Mac runners, the build job can fail
+with "The job was not acquired by Runner of type hosted"; use **Re-run failed jobs** on the run's page.
 
 ### Signing and notarization
 

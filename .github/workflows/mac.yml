@@ -10,10 +10,11 @@ on:
 
 jobs:
   core-tests:
-    # The shared core as the Mac app builds it, also on Windows: catches Windows-only code slipping into it.
+    # The shared core as the Mac app builds it, on Windows and Linux: catches Windows-only code slipping into it.
+    # (Mac runners are scarce, so the macOS run of these tests is part of the build job below, via build-mac.sh.)
     strategy:
       matrix:
-        os: [windows-latest, macos-26]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +30,9 @@ jobs:
         run: dotnet build mac/tools/MacCompileCheck -c Release
 
   build:
+    # If GitHub has no Mac free ("not acquired by Runner of type hosted"), use "Re-run failed jobs" on the run page.
     runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
