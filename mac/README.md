@@ -31,8 +31,8 @@ dotnet build mac/tools/MacCompileCheck           # type-check the Mac app
 ```
 
 CI (`.github/workflows/mac.yml`) runs both on Windows and Linux on every push and pull request, and builds the
-`.dmg` on a `macos-26` runner (artifact **Milon-mac**). When GitHub is short of Mac runners, the build job can fail
-with "The job was not acquired by Runner of type hosted"; use **Re-run failed jobs** on the run's page.
+`.dmg` on a `macos-26-intel` runner (artifact **Milon-mac**). The Intel runner is used because GitHub's arm64 Mac
+runners are often out of capacity; the app itself is universal (Apple silicon and Intel).
 
 ### Signing and notarization
 

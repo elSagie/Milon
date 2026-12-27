@@ -30,8 +30,9 @@ jobs:
         run: dotnet build mac/tools/MacCompileCheck -c Release
 
   build:
-    # If GitHub has no Mac free ("not acquired by Runner of type hosted"), use "Re-run failed jobs" on the run page.
-    runs-on: macos-26
+    # Intel Mac runner: GitHub's arm64 (macos-26) runners are often out of capacity ("not acquired by Runner of type
+    # hosted"). The app is still universal (Apple silicon + Intel); only the build machine is Intel.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
