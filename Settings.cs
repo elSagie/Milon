@@ -4,8 +4,6 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Windows.Input;
-using Microsoft.Win32;
 
 namespace Milon;
 
@@ -18,10 +16,21 @@ public static class TranslationProviders
         string.Equals(value?.Trim(), Azure, StringComparison.OrdinalIgnoreCase) ? Azure : Google;
 }
 
-/// <summary>Encrypts secrets for the current Windows user (DPAPI), so settings.json holds no plain-text key.</summary>
+/// <summary>
+/// Encrypts secrets so settings.json holds no plain-text key: for the current Windows user (DPAPI) on Windows; elsewhere
+/// with AES-GCM and a key the app keeps in the system's secret store (on macOS the login Keychain, see <see cref="MasterKey"/>).
+/// </summary>
 public static class SecretProtector
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Milon.Settings.v1");
+
+#if !WINDOWS
+    private const int NonceSize = 12;
+    private const int TagSize = 16;
+
+    /// <summary>Returns the app's 32-byte encryption key (created on first use); null when it isn't available.</summary>
+    public static Func<byte[]?>? MasterKey { get; set; }
+#endif
 
     public static string Protect(string? secret)
     {
@@ -30,8 +39,8 @@ public static class SecretProtector
             return "";
         }
 
-        var data = ProtectedData.Protect(Encoding.UTF8.GetBytes(secret.Trim()), Entropy, DataProtectionScope.CurrentUser);
-        return Convert.ToBase64String(data);
+        var data = ProtectBytes(Encoding.UTF8.GetBytes(secret.Trim()));
+        return data == null ? "" : Convert.ToBase64String(data);
     }
 
     /// <summary>Empty when there is no secret or it was encrypted by another user or machine.</summary>
@@ -44,8 +53,7 @@ public static class SecretProtector
 
         try
         {
-            var data = ProtectedData.Unprotect(Convert.FromBase64String(encrypted), Entropy, DataProtectionScope.CurrentUser);
-            return Encoding.UTF8.GetString(data);
+            return UnprotectBytes(Convert.FromBase64String(encrypted)) is { } data ? Encoding.UTF8.GetString(data) : "";
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException)
         {
@@ -53,6 +61,48 @@ public static class SecretProtector
             return "";
         }
     }
+
+#if WINDOWS
+    private static byte[]? ProtectBytes(byte[] plain) =>
+        ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
+
+    private static byte[]? UnprotectBytes(byte[] data) =>
+        ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser);
+#else
+    private static byte[]? ProtectBytes(byte[] plain)
+    {
+        if (MasterKey?.Invoke() is not { Length: 32 } key)
+        {
+            AppPaths.Log("No encryption key is available, so the secret was not saved.");
+            return null;
+        }
+
+        var result = new byte[NonceSize + TagSize + plain.Length];
+        var nonce = result.AsSpan(0, NonceSize);
+        RandomNumberGenerator.Fill(nonce);
+        using var aes = new AesGcm(key, TagSize);
+        aes.Encrypt(nonce, plain, result.AsSpan(NonceSize + TagSize), result.AsSpan(NonceSize, TagSize), Entropy);
+        return result;
+    }
+
+    private static byte[]? UnprotectBytes(byte[] data)
+    {
+        if (data.Length < NonceSize + TagSize)
+        {
+            throw new CryptographicException("The encrypted secret is too short.");
+        }
+
+        if (MasterKey?.Invoke() is not { Length: 32 } key)
+        {
+            return null;
+        }
+
+        var plain = new byte[data.Length - NonceSize - TagSize];
+        using var aes = new AesGcm(key, TagSize);
+        aes.Decrypt(data.AsSpan(0, NonceSize), data.AsSpan(NonceSize + TagSize), data.AsSpan(NonceSize, TagSize), plain, Entropy);
+        return plain;
+    }
+#endif
 }
 
 public enum MouseTriggerButton
@@ -223,6 +273,7 @@ public sealed class SettingsStore
 
 public static class AppPaths
 {
+#if WINDOWS
     /// <summary>
     /// %APPDATA%\Milon, or for the Store package its own LocalState folder: a real path that Explorer can open
     /// (unlike AppData writes, which Windows redirects for packaged apps) and that Windows removes on uninstall.
@@ -230,6 +281,12 @@ public static class AppPaths
     public static string DataFolder { get; } = AppPackage.FamilyName is { } family
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", family, "LocalState")
         : UnpackagedDataFolder;
+#else
+    /// <summary>~/Library/Application Support/Milon on macOS (the usual place for app data), elsewhere the app data folder.</summary>
+    public static string DataFolder { get; } = OperatingSystem.IsMacOS()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "Milon")
+        : UnpackagedDataFolder;
+#endif
 
     private static string UnpackagedDataFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Milon");
@@ -244,6 +301,7 @@ public static class AppPaths
     /// </summary>
     public static void MigrateLegacyData()
     {
+#if WINDOWS
         try
         {
             var sources = AppPackage.IsPackaged ? new[] { UnpackagedDataFolder, LegacyDataFolder } : new[] { LegacyDataFolder };
@@ -269,6 +327,7 @@ public static class AppPaths
         {
             Log("Copying settings from an earlier installation failed.", ex);
         }
+#endif
     }
 
     public static void Log(string message, Exception? ex = null)
@@ -289,210 +348,4 @@ public static class AppPaths
             // Logging must never take the app down.
         }
     }
-}
-
-internal static class StartupRegistration
-{
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string ValueName = "Milon";
-    private const string LegacyValueName = "InstantTranslator";
-
-    public static void Apply(bool enabled)
-    {
-        using var key = Registry.CurrentUser.CreateSubKey(RunKey, writable: true);
-        key.DeleteValue(LegacyValueName, throwOnMissingValue: false);
-        if (enabled && !string.IsNullOrEmpty(Environment.ProcessPath))
-        {
-            key.SetValue(ValueName, $"\"{Environment.ProcessPath}\"");
-        }
-        else if (key.GetValue(ValueName) != null)
-        {
-            key.DeleteValue(ValueName, throwOnMissingValue: false);
-        }
-    }
-
-    /// <summary>Used by the installer on uninstall, so Windows doesn't try to start a removed program.</summary>
-    public static void RemoveAll()
-    {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-        key?.DeleteValue(ValueName, throwOnMissingValue: false);
-        key?.DeleteValue(LegacyValueName, throwOnMissingValue: false);
-    }
-}
-
-internal static class ModifierText
-{
-    public static bool TryParseModifier(string token, ref ModifierKeys modifiers)
-    {
-        switch (token.ToLowerInvariant())
-        {
-            case "ctrl":
-            case "control":
-                modifiers |= ModifierKeys.Control;
-                return true;
-            case "alt":
-                modifiers |= ModifierKeys.Alt;
-                return true;
-            case "shift":
-                modifiers |= ModifierKeys.Shift;
-                return true;
-            case "win":
-            case "windows":
-                modifiers |= ModifierKeys.Windows;
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    public static string Format(ModifierKeys modifiers, string last)
-    {
-        var parts = new List<string>(5);
-        if (modifiers.HasFlag(ModifierKeys.Control)) parts.Add("Ctrl");
-        if (modifiers.HasFlag(ModifierKeys.Alt)) parts.Add("Alt");
-        if (modifiers.HasFlag(ModifierKeys.Shift)) parts.Add("Shift");
-        if (modifiers.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
-        parts.Add(last);
-        return string.Join("+", parts);
-    }
-
-    /// <summary>Physical modifier state; safe to call from any thread, including the mouse-hook thread.</summary>
-    public static ModifierKeys Current()
-    {
-        var m = ModifierKeys.None;
-        if (NativeMethods.IsKeyDown(NativeMethods.VK_CONTROL)) m |= ModifierKeys.Control;
-        if (NativeMethods.IsKeyDown(NativeMethods.VK_MENU)) m |= ModifierKeys.Alt;
-        if (NativeMethods.IsKeyDown(NativeMethods.VK_SHIFT)) m |= ModifierKeys.Shift;
-        if (NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) || NativeMethods.IsKeyDown(NativeMethods.VK_RWIN)) m |= ModifierKeys.Windows;
-        return m;
-    }
-}
-
-public readonly record struct HotkeyCombo(ModifierKeys Modifiers, Key Key)
-{
-    public static bool TryParse(string? text, out HotkeyCombo combo)
-    {
-        combo = default;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return false;
-        }
-
-        var modifiers = ModifierKeys.None;
-        Key? key = null;
-        foreach (var token in text.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (ModifierText.TryParseModifier(token, ref modifiers))
-            {
-                continue;
-            }
-
-            if (key != null || !TryParseKey(token, out var parsed))
-            {
-                return false;
-            }
-
-            key = parsed;
-        }
-
-        if (key == null)
-        {
-            return false;
-        }
-
-        combo = new HotkeyCombo(modifiers, key.Value);
-        return true;
-    }
-
-    /// <summary>Keys without modifiers are only accepted for function keys, otherwise normal typing breaks.</summary>
-    public bool IsSafe => Modifiers != ModifierKeys.None || Key is >= Key.F1 and <= Key.F24;
-
-    public override string ToString() => ModifierText.Format(Modifiers, KeyName(Key));
-
-    public static string KeyName(Key key) =>
-        key is >= Key.D0 and <= Key.D9 ? ((int)(key - Key.D0)).ToString() : key.ToString();
-
-    public static bool IsModifierKey(Key key) =>
-        key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
-            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin;
-
-    private static bool TryParseKey(string token, out Key key)
-    {
-        key = Key.None;
-        if (token.Length == 1 && char.IsDigit(token[0]))
-        {
-            key = Key.D0 + (token[0] - '0');
-            return true;
-        }
-
-        if (token.All(char.IsDigit))
-        {
-            return false;
-        }
-
-        return Enum.TryParse(token, ignoreCase: true, out key)
-            && Enum.IsDefined(key)
-            && key != Key.None
-            && !IsModifierKey(key);
-    }
-}
-
-public readonly record struct MouseTrigger(ModifierKeys Modifiers, MouseTriggerButton Button)
-{
-    public static bool TryParse(string? text, out MouseTrigger trigger)
-    {
-        trigger = default;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return false;
-        }
-
-        var modifiers = ModifierKeys.None;
-        MouseTriggerButton? button = null;
-        foreach (var token in text.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (ModifierText.TryParseModifier(token, ref modifiers))
-            {
-                continue;
-            }
-
-            MouseTriggerButton? parsed = token.ToLowerInvariant() switch
-            {
-                "leftclick" or "left" => MouseTriggerButton.Left,
-                "rightclick" or "right" => MouseTriggerButton.Right,
-                "middleclick" or "middle" or "wheelclick" => MouseTriggerButton.Middle,
-                "x1click" or "x1" or "backclick" => MouseTriggerButton.XButton1,
-                "x2click" or "x2" or "forwardclick" => MouseTriggerButton.XButton2,
-                _ => null,
-            };
-
-            if (parsed == null || button != null)
-            {
-                return false;
-            }
-
-            button = parsed;
-        }
-
-        if (button == null)
-        {
-            return false;
-        }
-
-        trigger = new MouseTrigger(modifiers, button.Value);
-        return true;
-    }
-
-    /// <summary>Plain left/right clicks would hijack normal mouse use, so they need a modifier.</summary>
-    public bool IsSafe => Modifiers != ModifierKeys.None
-        || Button is not (MouseTriggerButton.Left or MouseTriggerButton.Right);
-
-    public override string ToString() => ModifierText.Format(Modifiers, Button switch
-    {
-        MouseTriggerButton.Left => "LeftClick",
-        MouseTriggerButton.Right => "RightClick",
-        MouseTriggerButton.Middle => "MiddleClick",
-        MouseTriggerButton.XButton1 => "X1Click",
-        _ => "X2Click",
-    });
 }

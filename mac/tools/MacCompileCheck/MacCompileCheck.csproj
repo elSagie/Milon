@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Type-checks the macOS app's C# on any OS (Windows included), without Xcode: it compiles ..\..\Milon.Mac\*.cs against
+    the reference assembly of .NET for macOS. It catches C# and API mistakes only; it doesn't produce a runnable app
+    (build-mac.sh on a Mac does). Run: dotnet build mac\tools\MacCompileCheck
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Milon.Mac</RootNamespace>
+    <AssemblyName>Milon</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <MacRefPackage>Microsoft.macOS.Ref.net10.0_26.0</MacRefPackage>
+    <MacRefVersion>26.0.11017</MacRefVersion>
+    <!-- CA1416: the reference assembly is macOS-only, which this net10.0 project can't express. -->
+    <NoWarn>$(NoWarn);CA1416;CA1422</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Milon.Mac\**\*.cs" Exclude="..\..\Milon.Mac\obj\**;..\..\Milon.Mac\bin\**" Link="Mac\%(RecursiveDir)%(Filename)%(Extension)" />
+    <ProjectReference Include="..\..\Milon.Core\Milon.Core.csproj" />
+    <PackageDownload Include="$(MacRefPackage)" Version="[$(MacRefVersion)]" />
+    <Reference Include="Microsoft.macOS">
+      <HintPath>$(NuGetPackageRoot)$(MacRefPackage.ToLowerInvariant())\$(MacRefVersion)\ref\net10.0\Microsoft.macOS.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

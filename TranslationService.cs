@@ -34,7 +34,7 @@ public sealed class TranslationService
     private int _googleRefusals;
 
     /// <param name="cache">Null keeps lookups in memory only.</param>
-    /// <param name="spellCheck">Spelling check when Google didn't answer; Windows' spell checker by default.</param>
+    /// <param name="spellCheck">Spelling check when Google didn't answer; Windows' spell checker by default (none elsewhere).</param>
     public TranslationService(HttpClient http, Func<AppSettings> settings, LookupCache? cache = null,
         Func<string, Lang, SpellSuggestion?>? spellCheck = null)
     {
@@ -45,7 +45,11 @@ public sealed class TranslationService
         _datamuse = new DatamuseClient(http);
         _settings = settings;
         _cache = cache ?? new LookupCache(null);
+#if WINDOWS
         _spellCheck = spellCheck ?? WindowsSpellChecker.Check;
+#else
+        _spellCheck = spellCheck ?? ((_, _) => null);
+#endif
         _http = http;
     }
 

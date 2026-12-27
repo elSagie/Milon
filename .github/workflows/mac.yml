@@ -1,0 +1,66 @@
+name: macOS
+
+# Builds Milon for macOS (mac/build-mac.sh): core tests, universal Milon.app and an ad-hoc signed .dmg artifact.
+# Signing with a Developer ID and notarizing need Apple credentials (see mac/README.md); this workflow doesn't use any yet.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core-tests:
+    # The shared core as the Mac app builds it, on Windows and Linux: catches Windows-only code slipping into it.
+    # (Mac runners are scarce, so the macOS run of these tests is part of the build job below, via build-mac.sh.)
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Core tests
+        run: dotnet run --project mac/Milon.Core.Tests -c Release
+
+      - name: Type-check the Mac app without Xcode
+        run: dotnet build mac/tools/MacCompileCheck -c Release
+
+  build:
+    # Intel Mac runner: GitHub's arm64 (macos-26) runners are often out of capacity ("not acquired by Runner of type
+    # hosted"). The app is still universal (Apple silicon + Intel); only the build machine is Intel.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install the macOS workload
+        # mac/global.json pins the .NET 10 SDK: the runner also has newer SDKs, whose workload needs a newer Xcode.
+        working-directory: mac
+        run: |
+          dotnet --version
+          dotnet workload install macos
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Build Milon.app and the .dmg
+        # The latest .NET 10 macOS workload targets a newer Xcode than the runner's. Skipping the Xcode version check and
+        # using the dynamic registrar (Objective-C classes registered at startup, not compiled against the newest SDK
+        # headers) builds it with the installed Xcode.
+        env:
+          MILON_MSBUILD_ARGS: -p:ValidateXcodeVersion=false -p:Registrar=dynamic
+        run: bash mac/build-mac.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Milon-mac
+          path: dist/*.dmg
+          if-no-files-found: error

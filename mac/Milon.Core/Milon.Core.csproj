@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The platform-neutral part of Milon (translation sources, language detection, converter, settings, UI strings),
+    shared with the macOS app. The files stay where the Windows app (..\..\Milon.csproj) compiles them; this project
+    links them, so the Windows build is unchanged. Windows-only members are behind #if WINDOWS, which only
+    net*-windows targets define.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Milon</RootNamespace>
+    <AssemblyName>Milon.Core</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\AzureTranslatorClient.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\ConverterEngine.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\CurrencyService.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\DatamuseClient.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\FreeDictionaryClient.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\GoogleTranslateClient.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\JsonUtil.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\Languages.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\Localization.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\LookupCache.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\Models.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\MyMemoryClient.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\QuantityParser.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\Settings.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\TextUtil.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\TranslationService.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\Units.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\..\UpdateChecker.cs" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Same resource names as in the Windows app, so Localization.cs finds them. -->
+    <EmbeddedResource Include="..\..\i18n\*.json" LogicalName="Milon.i18n.%(Filename).json" Link="i18n\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The macOS app (its assembly is "Milon", so the bundle is Milon.app). -->
+    <InternalsVisibleTo Include="Milon" />
+    <InternalsVisibleTo Include="Milon.Core.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -16,8 +16,12 @@ internal static class UpdateChecker
 
     public static readonly TimeSpan Interval = TimeSpan.FromDays(1);
 
+#if WINDOWS
     /// <summary>Store installs are kept up to date by the Store.</summary>
     public static bool IsAvailable => !AppPackage.IsPackaged;
+#else
+    public static bool IsAvailable => true;
+#endif
 
     public static bool IsDue(AppSettings settings, DateTime utcNow) =>
         IsAvailable && settings.CheckForUpdates && (settings.LastUpdateCheckUtc is not { } last || utcNow - last >= Interval || last > utcNow);

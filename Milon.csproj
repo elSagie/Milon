@@ -49,9 +49,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Keep the installer project and build output out of the app's compilation. -->
-    <Compile Remove="installer\**;publish\**;dist\**;packaging\**;site\**" />
-    <None Remove="installer\**;publish\**;dist\**;packaging\**;site\**" />
+    <!-- Keep the installer project, the macOS app (mac\, which has its own projects) and build output out of the app's compilation. -->
+    <Compile Remove="installer\**;publish\**;dist\**;packaging\**;site\**;mac\**" />
+    <None Remove="installer\**;publish\**;dist\**;packaging\**;site\**;mac\**" />
   </ItemGroup>
 
   <ItemGroup>
