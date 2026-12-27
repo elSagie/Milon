@@ -5,16 +5,6 @@ using Microsoft.Win32;
 
 namespace Milon;
 
-/// <summary>Look of the popup (see design\popup-mockup.html).</summary>
-public enum PopupStyle
-{
-    Bridge,
-    Dictionary,
-    Ticket,
-    /// <summary>The plain 1.0 look: no frame tiles, tags or logo mark.</summary>
-    Classic,
-}
-
 internal static class PopupStyles
 {
     public static PopupStyle Parse(string? value) =>

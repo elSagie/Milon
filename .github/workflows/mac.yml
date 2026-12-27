@@ -1,0 +1,56 @@
+name: macOS
+
+# Builds Milon for macOS (mac/build-mac.sh): core tests, universal Milon.app and an ad-hoc signed .dmg artifact.
+# Signing with a Developer ID and notarizing need Apple credentials (see mac/README.md); this workflow doesn't use any yet.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core-tests:
+    # The shared core as the Mac app builds it, also on Windows: catches Windows-only code slipping into it.
+    strategy:
+      matrix:
+        os: [windows-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Core tests
+        run: dotnet run --project mac/Milon.Core.Tests -c Release
+
+      - name: Type-check the Mac app without Xcode
+        run: dotnet build mac/tools/MacCompileCheck -c Release
+
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install the macOS workload
+        run: dotnet workload install macos
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Build Milon.app and the .dmg
+        # The runner's default Xcode can be newer than the one the workload was built against; that works fine.
+        env:
+          MILON_MSBUILD_ARGS: -p:ValidateXcodeVersion=false
+        run: bash mac/build-mac.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Milon-mac
+          path: dist/*.dmg
+          if-no-files-found: error

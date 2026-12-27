@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+#if WINDOWS
 using System.Windows;
+#endif
 
 namespace Milon;
 
@@ -23,7 +25,9 @@ public static class L
 
     public static bool IsRtl => Language.RightToLeft;
 
+#if WINDOWS
     public static FlowDirection Flow => IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+#endif
 
     /// <summary>Culture for dates in the UI language (invariant for English, as before 2.0).</summary>
     public static CultureInfo Culture
@@ -116,8 +120,10 @@ public static class L
         _ => pos,
     };
 
+#if WINDOWS
     /// <summary>MessageBox options that read right to left in Hebrew, Arabic and Urdu.</summary>
     public static MessageBoxOptions BoxOptions => IsRtl ? MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign : MessageBoxOptions.None;
+#endif
 
     /// <summary>Codes of the embedded string tables ("he", "zh-CN"), excluding the English catalog.</summary>
     internal static IEnumerable<string> ResourceCodes() =>

@@ -1,5 +1,15 @@
 namespace Milon;
 
+/// <summary>Look of the popup (see design\popup-mockup.html).</summary>
+public enum PopupStyle
+{
+    Bridge,
+    Dictionary,
+    Ticket,
+    /// <summary>The plain 1.0 look: no frame tiles, tags or logo mark.</summary>
+    Classic,
+}
+
 public enum LookupMode
 {
     Translate,
@@ -18,6 +28,9 @@ public sealed record DefinitionEntry(string Gloss, string? Example);
 public sealed record DefinitionGroup(string PartOfSpeech, IReadOnlyList<DefinitionEntry> Entries);
 
 public sealed record DatamuseWord(string Word, string PartOfSpeech);
+
+/// <summary>A spelling correction: the corrected text, and whether it's a near-certain fix (one typo per word).</summary>
+public sealed record SpellSuggestion(string Corrected, bool Confident);
 
 /// <summary>Names of the online sources, shown in the popup footer.</summary>
 public static class SourceNames

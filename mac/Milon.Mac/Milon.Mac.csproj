@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Milon for macOS: a menu-bar app (no Dock icon) built with .NET for macOS (AppKit). Building it needs a Mac with
+    Xcode and the workload (dotnet workload install macos); use ..\build-mac.sh. On Windows,
+    ..\tools\MacCompileCheck type-checks this code without a Mac.
+  -->
+  <PropertyGroup>
+    <!-- One version for Windows and Mac: <Version> in ..\..\Milon.csproj (the release workflow checks tags against it). -->
+    <MilonVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\Milon.csproj')), '&lt;Version&gt;([^&lt;]+)&lt;/Version&gt;').Groups[1].Value)</MilonVersion>
+
+    <TargetFramework>net10.0-macos</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- macOS 13 Ventura: the first version with SMAppService (Open at Login). -->
+    <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
+    <!-- Universal app: Apple silicon and Intel. -->
+    <RuntimeIdentifiers>osx-arm64;osx-x64</RuntimeIdentifiers>
+    <AssemblyName>Milon</AssemblyName>
+    <RootNamespace>Milon.Mac</RootNamespace>
+    <ApplicationId>com.elisagie.milon</ApplicationId>
+    <ApplicationTitle>Milon</ApplicationTitle>
+    <ApplicationDisplayVersion>$(MilonVersion)</ApplicationDisplayVersion>
+    <ApplicationVersion>$(MilonVersion)</ApplicationVersion>
+    <Version>$(MilonVersion)</Version>
+    <Product>Milon</Product>
+    <Description>On-click translator for any language, thesaurus and unit/currency converter</Description>
+    <Authors>Eli Sagie</Authors>
+    <Company>Eli Sagie</Company>
+    <Copyright>Copyright © 2026 Eli Sagie</Copyright>
+    <!-- Settings are JSON-serialized by reflection, so nothing is trimmed. -->
+    <LinkMode>None</LinkMode>
+    <!-- build-mac.sh makes the .dmg; no .pkg installer. -->
+    <CreatePackage>false</CreatePackage>
+    <CodesignEntitlements>Entitlements.plist</CodesignEntitlements>
+    <UseHardenedRuntime>true</UseHardenedRuntime>
+    <!-- CA1422: ActivateIgnoringOtherApps is deprecated on macOS 14 but is still what a menu-bar app needs to show a window. -->
+    <NoWarn>$(NoWarn);CA1422</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Milon.Core\Milon.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Made by build-mac.sh from design\Milon_Icon_Designer_Orange.png. -->
+  <ItemGroup Condition="Exists('Resources\Milon.icns')">
+    <BundleResource Include="Resources\Milon.icns" LogicalName="Milon.icns" />
+  </ItemGroup>
+
+</Project>

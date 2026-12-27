@@ -37,6 +37,10 @@ dotnet build -c Release
   `./i18n/Update-Strings.ps1 -Translate` (PowerShell 7) to update the catalog and the 20 translations.
 * **Self-test:** add checks for new behavior to `SelfTest.cs`; CI runs the offline self-test on every push.
 * **Style:** follow the surrounding code. Keep the app a single self-contained exe without extra NuGet packages.
+* **macOS:** the Mac app lives in [`mac/`](mac/README.md) and shares the platform-neutral files (translation sources,
+  language detection, converter, settings, UI strings) through `mac/Milon.Core`. Keep Windows-only code out of those
+  files or behind `#if WINDOWS`; `dotnet run --project mac/Milon.Core.Tests` (any OS) and
+  `dotnet build mac/tools/MacCompileCheck` (no Mac needed) catch most mistakes.
 
 ## Code of conduct
 

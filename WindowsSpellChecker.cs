@@ -2,9 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace Milon;
 
-/// <summary>A spelling correction: the corrected text, and whether it's a near-certain fix (one typo per word).</summary>
-public sealed record SpellSuggestion(string Corrected, bool Confident);
-
 /// <summary>
 /// Windows' built-in spell checker (ISpellCheckerFactory, the one Windows apps use), for "Did you mean" when Google
 /// Translate didn't answer. It runs on this PC and sends nothing anywhere. It covers the languages Windows has spell

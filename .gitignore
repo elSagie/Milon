@@ -4,3 +4,6 @@ publish/
 dist/
 .vs/
 *.user
+# Made by mac/build-mac.sh
+mac/Milon.Mac/Resources/
+.DS_Store

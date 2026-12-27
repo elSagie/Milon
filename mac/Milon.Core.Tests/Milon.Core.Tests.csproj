@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline tests of the shared core as the Mac app builds it (net10.0, no Windows APIs), plus the Mac app's
+    platform-neutral parsing. Runs on macOS, Windows and Linux: dotnet run -project mac/Milon.Core.Tests
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Milon.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Milon.Core\Milon.Core.csproj" />
+    <Compile Include="..\Milon.Mac\Shortcuts.cs;..\Milon.Mac\WordFinder.cs" Link="Mac\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>
